@@ -12,3 +12,32 @@
    Copyright (c) Kenney。放置声、撞击、引擎、碎裂、金币等。
 
 所有音效都经过裁剪、响度统一并转成 MP3。
+
+== 第二批（2026-11）==
+sfBoom*/sfCrunch*/sfLaser*/sfField*/sfRumble/sfThrust/sfComp
+  Kenney "Sci-Fi Sounds" — https://kenney.nl/assets/sci-fi-sounds — CC0
+dgPowerUp*/dgZap*/dgPhaser/dgPhaseJump/dgDrop
+  Kenney "Digital Audio" — https://kenney.nl/assets/digital-audio — CC0
+bellHeavy/punchH
+  Kenney "Impact Sounds" — https://kenney.nl/assets/impact-sounds — CC0
+vo_fight/vo_flawless/vo_youwin/vo_youlose/vo_multikill/vo_finalround/vo_deathmatch
+  Kenney "Voiceover Pack: Fighter" — https://kenney.nl/assets/voiceover-pack-fighter — CC0
+vo_rpg/vo_fireHole/vo_gogogo/vo_suppress/vo_targetDown（加了无线电滤波）
+  Kenney "Voiceover Pack" — https://kenney.nl/assets/voiceover-pack — CC0
+riseA/downer
+  wobbleboxx "Level Up, Power Up, Coin Get (13 Sounds)" — https://opengameart.org/content/level-up-power-up-coin-get-13-sounds — CC0
+（通过 GitHub 镜像 Mcamento8/open-game-sfx-index 获取，镜像同样标注 CC0。CC0 不要求署名，这里列出只为方便查证。）
+
+== 第三批（2026-11，大怪出场 / 强力牌）==
+以下来自 Freesound，均为 CC0（经 GitHub 镜像 Barty-Bart/motion-graphics 获取，该仓库逐条核对过 CC0）：
+  hitBay     — "Micheal Bay hit" by Kinoton — https://freesound.org/people/Kinoton/sounds/347561/
+  hitCine    — "Cinematic Impact" by deleted_user_3277771 — https://freesound.org/s/177242/
+  hitDrama   — "Dramatic Hit" by qubodup — https://freesound.org/people/qubodup/sounds/222517/
+  riseEcho   — "Echo Chromatic Riser" by DylanTheFish — https://freesound.org/s/464250/
+  riseSynth  — "Riser sound effect short" by syntheffects — https://freesound.org/s/685256/
+  riseLow    — riser by BeaconStudio — https://freesound.org/people/BeaconStudio/sounds/859482/
+  riseDark   — "Scary Hits Risers 002" by Xinematix — https://freesound.org/s/396160/
+  holo       — "Cyberpunk glitch hologram transition" by brktkrgll — https://freesound.org/s/856168/
+以下来自 julienaxyomlabs/reel-sfx（程序生成，CC0）：
+  riseTonal（riser.tonal）、subBoom（impact.boom）、subDrop（drop.sub）、heartbeat
+（均已裁剪、淡入淡出、统一响度。）
