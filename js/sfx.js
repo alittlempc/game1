@@ -48,7 +48,14 @@ const thump = (t, f = 90, vol = 0.9, d = 0.45) => { tone({ type: 'sine', f0: f *
 const SAMPLES = ['place1', 'place2', 'thud', 'flip', 'flip2', 'slide', 'glitch1', 'glitch2', 'select', 'confirm', 'confirm2', 'error', 'bong', 'servo', 'servoDn', 'coin',
   'whoosh', 'whoosh2', 'punch', 'hit', 'impact', 'heavyHit', 'crunch', 'shunt', 'boomS', 'boomM', 'boomL', 'boomBig', 'nuke', 'debris', 'break', 'dmg', 'armor', 'glass',
   'gatling', 'blaster', 'laser', 'lance', 'rocket', 'drill', 'engine', 'afterburn', 'siren', 'scan', 'tractor', 'ionRain', 'ionHit', 'virus', 'plasma', 'swarm', 'inhibit',
-  'thunder', 'magic', 'neutron', 'warpIn', 'warpOut', 'organIn', 'jumpIn', 'takeoff', 'launch', 'teleport'];
+  'thunder', 'magic', 'neutron', 'warpIn', 'warpOut', 'organIn', 'jumpIn', 'takeoff', 'launch', 'teleport',
+  // 第二批（Kenney CC0）：科幻、数码、重击，以及播报员和无线电人声
+  'sfBoomLow', 'sfBoomLow2', 'sfCrunch', 'sfCrunchL', 'sfLaserA', 'sfLaserB', 'sfField', 'sfField2', 'sfRumble', 'sfThrust', 'sfComp',
+  'dgPowerUp', 'dgPowerUp2', 'dgZapUp', 'dgZapDown', 'dgPhaser', 'dgPhaseJump', 'dgDrop', 'riseA', 'downer', 'bellHeavy', 'punchH',
+  'vo_fight', 'vo_flawless', 'vo_youwin', 'vo_youlose', 'vo_multikill', 'vo_finalround', 'vo_deathmatch',
+  'vo_rpg', 'vo_fireHole', 'vo_gogogo', 'vo_suppress', 'vo_targetDown',
+  // 第三批（Freesound CC0 电影音效 + reel-sfx CC0）：蓄力和重击
+  'hitBay', 'hitCine', 'hitDrama', 'riseEcho', 'riseSynth', 'riseLow', 'riseDark', 'riseTonal', 'holo', 'subBoom', 'subDrop', 'heartbeat'];
 const buf = {};
 let bankBase = 'sfx/';
 export function setBankBase(b) { bankBase = b; }
@@ -69,27 +76,39 @@ function smp(name, dt = 0, vol = 1, rate = 1, wet = 0.15, lp = 0) {
   n.connect(g); out(g, wet); src.start(t); return true;
 }
 // 配方：[采样, 延迟, 音量, 变调, 混响, 低通]
-function run(recipe) { if (!recipe || !recipe.every(r => buf[r[0]])) return false; for (const r of recipe) smp(...r); return true; }
+let voiceOff = false;
+try { voiceOff = localStorage.getItem('voice-off') === '1'; } catch (e) { }
+export function setVoice(on) { voiceOff = !on; try { localStorage.setItem('voice-off', on ? '0' : '1'); } catch (e) { } }
+export function voiceOn() { return !voiceOff; }
+function run(recipe) {
+  if (!recipe) return false;
+  const base = recipe.filter(r => !r[0].startsWith('vo_'));
+  if (!base.every(r => buf[r[0]])) return false;
+  for (const r of recipe) if (!r[0].startsWith('vo_') || !voiceOff) smp(...r);
+  return true;
+}
 const pick = (...xs) => xs[Math.floor(Math.random() * xs.length)];
 
 // 出怪：拍牌声打底，按等级叠加分量，按职业加一点"味道"
 function summonRecipe(card, cls) {
-  const tier = card.tier || 1; cls = cls === undefined ? ({ g: 'gang', n: 'net', c: 'corp' })[card.id?.[0]] : cls;
+  const tier = card.tier || 1; cls = cls === undefined ? ({ g: 'gang', n: 'net', c: 'corp', b: 'bio' })[card.id?.[0]] : cls;
   const r = [[pick('place1', 'place2'), 0, 1.8], ['slide', 0, 0.9, 0.9], ['thud', 0.01, 0.6, 1.2]];
   if (tier >= 2) r.push(['thud', 0.02, 1.0, 0.8], ['impact', 0.03, 0.55, 0.9, 0.2, 2500]);
-  if (tier >= 3) r.push(['boomL', 0.05, 0.7, 0.8, 0.35, 1800], ['heavyHit', 0.0, 0.8, 0.85, 0.3]);
-  const flavor = { gang: [['crunch', 0.08, 0.35, 1.1]], net: [['glitch1', 0.06, 0.6], ['glitch2', 0.12, 0.5]], corp: [['servo', 0.07, 0.45]] }[cls];
+  if (tier >= 3) r.push(['boomL', 0.05, 0.7, 0.8, 0.35, 1800], ['heavyHit', 0.0, 0.8, 0.85, 0.3], ['sfBoomLow2', 0.02, 0.8, 1, 0.3]);
+  const flavor = { gang: [['crunch', 0.08, 0.35, 1.1]], net: [['glitch1', 0.06, 0.6], ['glitch2', 0.12, 0.5]], corp: [['servo', 0.07, 0.45]], bio: [['heartbeat', 0.04, 0.35, 1.2], ['magic', 0.1, 0.3, 1.4, 0.3]] }[cls];
   if (flavor) r.push(...flavor);
   return r;
 }
 // 大怪和有特色的怪：专属配方（我方打出 / 翻开时）
 const R_UNIT = {
-  主脑: [['organIn', 0, 1.0, 1, 0.5], ['glitch1', 0.3, 0.8], ['glitch2', 0.45, 0.8], ['jumpIn', 0.5, 0.5, 1, 0.5], ['boomL', 0.05, 0.6, 0.7, 0.4, 1500]],
-  深网之眼: [['scan', 0, 1.0, 0.8, 0.5], ['virus', 0.2, 0.6, 0.8, 0.4], ['glitch2', 0.5, 0.9], ['boomM', 0.1, 0.5, 0.7, 0.3, 1500]],
-  重装机甲: [['heavyHit', 0, 1.1, 0.75, 0.3], ['impact', 0.35, 1.0, 0.7, 0.3], ['heavyHit', 0.7, 1.0, 0.7, 0.3], ['servo', 0.5, 0.6, 0.6]],
-  帮派老大: [['siren', 0, 0.55, 1, 0.3], ['engine', 0.05, 0.8], ['heavyHit', 0.6, 0.9, 0.85], ['crunch', 0.65, 0.5]],
-  公司执行官: [['warpIn', 0, 0.7, 1.2, 0.5], ['confirm2', 0.25, 0.8, 0.9, 0.4], ['coin', 0.5, 0.6], ['coin', 0.62, 0.5, 1.2]],
-  天穹战甲: [['takeoff', 0, 0.9, 1, 0.4], ['boomL', 0.55, 0.9, 0.8, 0.4], ['servo', 0.7, 0.7, 0.7]],
+  复生巨像: [['heartbeat', 0.28, 0.9, 0.9], ['heartbeat', 0.58, 1.0, 0.95], ['riseDark', 0.3, 0.8], ['organIn', 0.45, 0.7], ['riseLow', 0.5, 0.8], ['heartbeat', 0.96, 1.1, 0.8], ['hitBay', 0.98, 1.0, 0.9, 0.3], ['subBoom', 1.0, 1.0], ['sfBoomLow', 1.0, 0.9], ['sfCrunchL', 1.05, 0.6], ['sfField', 1.08, 0.8, 0.8], ['magic', 1.5, 0.8, 1.0, 0.4], ['heartbeat', 1.52, 0.9, 0.85], ['dgPowerUp', 1.6, 0.8], ['heartbeat', 2.07, 0.8, 0.85]],
+  审判天使: [['riseTonal', 0, 0.9, 0.9], ['bellHeavy', 0.05, 0.7, 1.2, 0.6], ['magic', 0.3, 0.6, 0.8, 0.5], ['riseEcho', 0.35, 0.8], ['hitCine', 0.93, 1.0, 1.1, 0.3], ['bellHeavy', 0.95, 1.0, 1.0, 0.5], ['subBoom', 0.95, 0.9], ['dgPowerUp', 1.0, 0.6], ['sfLaserA', 1.33, 0.8, 0.8], ['boomM', 1.36, 0.7], ['sfLaserB', 1.53, 0.8, 0.85], ['boomM', 1.56, 0.7, 1.1], ['sfLaserA', 1.73, 0.8, 0.9], ['boomM', 1.76, 0.7, 0.9], ['sfLaserB', 1.9, 0.8, 1.0], ['heavyHit', 1.93, 0.8], ['bellHeavy', 2.1, 0.8, 0.8, 0.6]],
+  主脑: [['holo', 0, 0.6], ['riseEcho', 0, 0.9], ['hitCine', 0.56, 1.0, 1, 0.3], ['sfBoomLow', 0.70, 1.0], ['dgZapUp', 0.75, 0.5, 0.8, 0.4], ['glitch2', 0.85, 0.6]],
+  深网之眼: [['scan', 0, 0.7, 0.8, 0.4], ['sfComp', 0, 0.5], ['riseDark', 0.19, 0.9], ['hitDrama', 0.85, 1.0, 1, 0.3], ['subDrop', 0.85, 0.9], ['glitch1', 0.95, 0.6]],
+  重装机甲: [['servo', 0, 0.7, 0.7], ['heavyHit', 0.2, 0.6, 0.7], ['riseLow', 0.18, 0.9], ['hitBay', 0.65, 1.0, 1, 0.3], ['sfBoomLow', 0.80, 1.0], ['sfField2', 1.3, 0.5, 0.7]],
+  帮派老大: [['engine', 0, 0.7], ['riseSynth', 0.12, 0.9], ['subBoom', 0.50, 0.8], ['hitDrama', 0.62, 1.0, 0.92, 0.3], ['punchH', 0.62, 0.9], ['crunch', 0.70, 0.5]],
+  公司执行官: [['warpIn', 0, 0.5, 1.2, 0.4], ['riseTonal', 0.09, 0.9], ['subBoom', 0.58, 1.1], ['hitDrama', 0.70, 0.6, 1.15, 0.4], ['bellHeavy', 0.70, 1.0, 0.8, 0.5], ['coin', 1.0, 0.6], ['coin', 1.12, 0.5, 1.2]],
+  天穹战甲: [['sfThrust', 0, 0.8], ['takeoff', 0.05, 0.6, 1, 0.3], ['hitCine', 0.66, 1.0, 0.9, 0.3], ['sfBoomLow2', 0.80, 1.0], ['servo', 1.1, 0.5, 0.7]],
   自爆无人机: [['launch', 0, 0.8, 1.3], ['place1', 0, 0.8]],
   义眼斥候: [['scan', 0, 0.6, 1.4], ['place2', 0, 0.9]],
   霓虹DJ: [['engine', 0, 0.5, 1.4], ['thud', 0.05, 0.9], ['thud', 0.3, 0.8], ['thud', 0.55, 0.8]],
@@ -104,7 +123,7 @@ const R_UNIT = {
   黑冰: [['glass', 0, 1.0, 0.7], ['ionHit', 0.05, 0.6, 1.1]],
   数据幽灵: [['warpOut', 0, 0.6, 1.4], ['glitch1', 0.1, 0.7]],
   回声程序: [['select', 0, 0.6], ['select', 0.15, 0.45], ['select', 0.3, 0.3]],
-  量子刺客: [['teleport', 0, 0.8, 1.2], ['blaster', 0.15, 0.6, 1.3]],
+  量子刺客: [['dgPhaseJump', 0.05, 0.8], ['dgPhaseJump', 0.2, 0.6, 1.3], ['teleport', 0, 0.8, 1.2], ['blaster', 0.15, 0.6, 1.3]],
   暗网中继: [['tractor', 0, 0.7, 0.8], ['glitch2', 0.2, 0.7]],
   防暴无人机: [['launch', 0, 0.6, 1.4], ['armor', 0.15, 0.6]],
   合规审计员: [['bong', 0, 0.7], ['coin', 0.1, 0.6]],
@@ -114,52 +133,68 @@ const R_UNIT = {
   安保主管: [['bong', 0, 0.8], ['servo', 0.1, 0.6], ['thud', 0.2, 0.8]],
 };
 const R_EFF = {
+  firstAid: [['magic', 0, 0.6, 1.3, 0.3], ['confirm2', 0.05, 0.5, 1.2]],
+  nanoFix: [['drill', 0, 0.5, 1.4], ['magic', 0.2, 0.5, 1.2, 0.3]],
+  serum: [['dgPowerUp2', 0, 0.8], ['magic', 0.1, 0.6, 1.0, 0.3]],
+  offering: [['heartbeat', 0, 0.9], ['crunch', 0.3, 0.5, 0.8], ['magic', 0.45, 0.7, 0.9, 0.4]],
+  transfuse: [['slide', 0, 0.6], ['slide', 0.12, 0.6, 1.1], ['magic', 0.25, 0.5, 1.2, 0.3]],
+  bloodPrice: [['heartbeat', 0, 0.9], ['hitDrama', 0.35, 0.9], ['subDrop', 0.35, 0.8]],
+  massRegen: [['riseTonal', 0, 0.7], ['magic', 0.5, 0.9, 1.0, 0.4], ['dgPowerUp', 0.55, 0.8]],
+  ascend: [['riseEcho', 0, 0.8], ['hitCine', 0.62, 0.7, 1.2, 0.3], ['dgPowerUp', 0.6, 0.9]],
+  siphon: [['tractor', 0, 0.8], ['dgZapDown', 0.3, 0.7], ['magic', 0.6, 0.7, 1.0, 0.3]],
+  purify: [['riseTonal', 0, 0.8], ['sfLaserA', 0.55, 0.9], ['subBoom', 0.6, 1.0], ['glass', 0.65, 0.6]],
+  smite: [['riseTonal', 0, 0.7, 1.1], ['hitDrama', 0.45, 0.9], ['boomM', 0.47, 0.9], ['debris', 0.6, 0.5]],
+  smite5: [['sfRumble', 0, 1.0], ['riseDark', 0, 1.0], ['bellHeavy', 0.05, 0.8, 0.55, 0.5], ['riseLow', 0.25, 1.0], ['sfThrust', 0.55, 1.0, 0.65], ['heartbeat', 0.2, 0.8, 0.8], ['hitCine', 1.18, 1.0], ['nuke', 1.2, 0.85], ['subBoom', 1.2, 1.0], ['sfBoomLow', 1.2, 0.95], ['boomBig', 1.22, 0.75], ['sfCrunchL', 1.28, 0.9], ['debris', 1.45, 0.8], ['thunder', 1.6, 0.7, 0.8, 0.4], ['bellHeavy', 1.7, 0.9, 0.5, 0.6]],
+  apocalypse: [['riseDark', 0, 0.9], ['hitBay', 0.62, 1.0, 1, 0.3], ['bellHeavy', 0.7, 1.0, 0.7, 0.5], ['sfBoomLow', 0.78, 1.1]],
   suppress: [['gatling', 0, 0.9], ['gatling', 0.18, 0.9, 0.95], ['gatling', 0.36, 0.9, 1.05], ['boomS', 0.6, 0.9]],
-  upgrade: [['drill', 0, 0.8], ['servo', 0.5, 0.7], ['place2', 0.75, 1.0]],
+  upgrade: [['drill', 0, 0.8], ['servo', 0.45, 0.7], ['dgPowerUp2', 0.6, 0.8], ['place2', 0.75, 1.0]],
   charge: [['engine', 0, 0.8, 1.15], ['whoosh', 0.6, 0.9]],
   draw2: [['flip', 0, 0.9], ['flip2', 0.18, 0.9]],
   heal: [['confirm', 0, 0.7], ['magic', 0.05, 0.4, 1.2, 0.5]],
   scrapDraw: [['crunch', 0, 0.9], ['drill', 0.1, 0.4], ['flip', 0.55, 0.8], ['flip2', 0.72, 0.8]],
-  implant: [['drill', 0, 0.8, 0.9], ['crunch', 0.4, 0.7], ['servo', 0.7, 0.8]],
-  meatBomb: [['siren', 0, 0.35, 1.3], ['boomL', 0.35, 1.1], ['debris', 0.45, 0.7]],
-  gangUp: [['punch', 0, 1], ['punch', 0.09, 1, 0.9], ['impact', 0.18, 0.8], ['punch', 0.27, 1, 1.1], ['heavyHit', 0.38, 0.9]],
-  rally: [['siren', 0, 0.45], ['engine', 0.1, 0.7, 1.1], ['whoosh2', 0.6, 0.8]],
-  rocket: [['rocket', 0, 1.0], ['boomL', 0.8, 1.1], ['debris', 0.9, 0.6]],
-  war: [['siren', 0, 0.6], ['engine', 0.2, 0.8], ['nuke', 0.7, 1.0]],
-  expose: [['scan', 0, 1.0], ['glitch1', 0.5, 0.8], ['glitch2', 0.6, 0.8]],
-  hijack: [['glitch1', 0, 0.9], ['tractor', 0.05, 0.9], ['glitch2', 0.6, 0.9]],
-  purge: [['select', 0, 0.5, 1.5], ['select', 0.15, 0.5, 1.5], ['laser', 0.3, 0.9], ['boomS', 0.6, 0.6, 1.2]],
+  implant: [['drill', 0, 0.8, 0.9], ['crunch', 0.4, 0.7], ['dgPowerUp2', 0.6, 0.8], ['servo', 0.7, 0.7]],
+  meatBomb: [['heartbeat', 0, 1.0], ['vo_fireHole', 0.1, 1.1, 1, 0.1], ['heartbeat', 0.45, 1.0, 1.05], ['riseSynth', 0.45, 0.8], ['hitDrama', 0.95, 1.0], ['sfBoomLow', 0.95, 1.1], ['boomL', 0.97, 0.8], ['debris', 1.1, 0.6]],
+  gangUp: [['punch', 0, 1], ['punchH', 0.09, 1, 0.95], ['impact', 0.18, 0.8], ['punch', 0.27, 1, 1.1], ['punchH', 0.36, 1, 0.9], ['heavyHit', 0.45, 0.9], ['sfBoomLow2', 0.47, 0.8]],
+  rally: [['vo_gogogo', 0, 1.1, 1, 0.1], ['engine', 0.1, 0.7, 1.1], ['riseTonal', 0.25, 0.9], ['subBoom', 0.74, 0.8], ['punchH', 0.86, 1.0], ['dgPowerUp', 0.86, 0.9], ['whoosh2', 0.95, 0.7]],
+  rocket: [['vo_rpg', 0, 1.1, 1, 0.1], ['sfThrust', 0.25, 0.8, 1.1], ['rocket', 0.35, 1.0], ['subBoom', 1.03, 1.0], ['sfBoomLow2', 1.15, 1.1], ['boomL', 1.15, 0.8], ['sfCrunch', 1.2, 0.7], ['debris', 1.3, 0.5]],
+  war: [['vo_deathmatch', 0, 1.1, 1, 0.1], ['siren', 0, 0.5], ['sfRumble', 0.1, 0.9], ['riseEcho', 0.5, 0.9], ['hitBay', 1.11, 1.1], ['sfBoomLow', 1.26, 1.1], ['nuke', 1.26, 0.7], ['sfCrunchL', 1.3, 0.7]],
+  expose: [['sfComp', 0, 0.7], ['scan', 0.05, 1.0], ['dgZapUp', 0.35, 0.8], ['glitch1', 0.6, 0.8], ['glitch2', 0.7, 0.8]],
+  hijack: [['glitch1', 0, 0.9], ['tractor', 0.05, 0.9], ['dgZapDown', 0.3, 0.8], ['glitch2', 0.6, 0.9]],
+  purge: [['select', 0, 0.5, 1.5], ['sfLaserA', 0.2, 0.9], ['boomS', 0.45, 0.6, 1.2]],
   reset: [['servoDn', 0, 0.8], ['servo', 0.4, 0.8]],
   reload: [['servoDn', 0, 0.7], ['servo', 0.25, 0.7], ['glitch1', 0.3, 0.7]],
-  swarm: [['swarm', 0, 0.8], ['swarm', 0.15, 0.8, 1.15], ['glitch2', 0.2, 0.7]],
-  ddos: [['ionRain', 0, 1.0], ['ionRain', 0.25, 0.9, 0.9], ['error', 0.5, 0.6]],
-  spread: [['virus', 0, 0.9], ['glitch1', 0.3, 0.7], ['glitch2', 0.5, 0.7]],
-  exploit: [['plasma', 0, 0.8], ['glitch1', 0.1, 0.8], ['shunt', 0.3, 0.7]],
+  swarm: [['swarm', 0, 0.8], ['dgPhaseJump', 0.1, 0.8], ['dgPhaseJump', 0.25, 0.8, 1.25], ['swarm', 0.15, 0.8, 1.15], ['glitch2', 0.3, 0.7]],
+  ddos: [['sfComp', 0, 0.7], ['ionRain', 0.05, 1.0], ['ionRain', 0.3, 0.9, 0.9], ['dgDrop', 0.55, 1.0], ['error', 0.6, 0.6]],
+  spread: [['virus', 0, 0.9], ['sfComp', 0.05, 0.6], ['dgZapDown', 0.25, 0.8], ['glitch1', 0.5, 0.7], ['glitch2', 0.65, 0.7]],
+  exploit: [['dgPhaser', 0, 0.9], ['plasma', 0.05, 0.8], ['glitch1', 0.15, 0.8], ['sfLaserB', 0.3, 0.9], ['shunt', 0.4, 0.7]],
   ramp: [['coin', 0, 0.8], ['coin', 0.12, 0.7, 1.12], ['confirm2', 0.2, 0.6]],
-  armorUp: [['armor', 0, 0.8], ['glass', 0.05, 0.7, 0.8], ['servo', 0.1, 0.5]],
-  strike: [['select', 0, 0.5, 1.4], ['lance', 0.2, 0.9], ['hit', 0.6, 0.8]],
-  buyout: [['bong', 0, 0.9, 0.8], ['thunder', 0.1, 0.9], ['coin', 0.5, 0.6], ['coin', 0.6, 0.5, 1.15]],
+  armorUp: [['sfField', 0, 0.9], ['armor', 0.05, 0.6], ['glass', 0.1, 0.5, 0.8]],
+  strike: [['select', 0, 0.5, 1.4], ['lance', 0.2, 0.9], ['sfLaserB', 0.25, 0.6], ['hit', 0.55, 0.8]],
+  buyout: [['bellHeavy', 0, 1.0, 0.8, 0.4], ['thunder', 0.1, 0.7], ['subDrop', 0.4, 0.9], ['sfBoomLow2', 0.4, 0.8], ['coin', 0.6, 0.6], ['coin', 0.7, 0.5, 1.15]],
   bounce: [['takeoff', 0, 0.7, 1.2], ['flip', 0.6, 0.8]],
   layoff: [['error', 0, 0.6], ['crunch', 0.15, 0.6], ['coin', 0.4, 0.7], ['coin', 0.5, 0.6, 1.12]],
-  bonusAll: [['coin', 0, 0.8], ['coin', 0.1, 0.8, 1.12], ['coin', 0.2, 0.8, 1.25], ['confirm2', 0.3, 0.6]],
+  bonusAll: [['coin', 0, 0.8], ['coin', 0.1, 0.8, 1.12], ['coin', 0.2, 0.8, 1.25], ['dgPowerUp', 0.3, 0.8]],
   quarantine: [['inhibit', 0, 0.9], ['glass', 0.15, 0.8], ['error', 0.3, 0.5]],
-  lawsuit: [['bong', 0, 0.9, 0.7], ['thunder', 0.05, 0.8, 0.9], ['servoDn', 0.4, 0.7]],
-  sweep: [['scan', 0, 0.9, 0.9], ['laser', 0.3, 0.7], ['boomS', 0.6, 0.6], ['boomS', 0.75, 0.6, 1.1], ['boomS', 0.9, 0.6, 0.9]],
-  merger: [['servo', 0, 0.7], ['armor', 0.2, 0.8], ['confirm', 0.35, 0.5]],
+  skynet: [['holo', 0, 0.9], ['riseSynth', 0.05, 0.7], ['subBoom', 0.55, 0.8, 1, 0.3]],
+  lawsuit: [['bellHeavy', 0, 1.0, 0.7, 0.4], ['downer', 0.25, 0.8], ['servoDn', 0.5, 0.6]],
+  sweep: [['vo_suppress', 0, 1.1, 1, 0.1], ['sfComp', 0.1, 0.6], ['sfLaserA', 0.5, 0.9], ['sfLaserB', 0.62, 0.9], ['sfLaserA', 0.74, 0.9, 1.1], ['sfCrunch', 0.9, 0.9], ['boomS', 0.95, 0.6], ['subDrop', 0.95, 0.8]],
+  merger: [['servo', 0, 0.7], ['sfField2', 0.2, 0.8], ['confirm', 0.4, 0.5]],
 };
 const R_EV = {
+  revive: [['magic', 0, 0.8, 0.9, 0.4], ['whoosh', 0.1, 0.6]],
+  bpump: [['heartbeat', 0, 0.7, 1.3], ['dgPowerUp2', 0.1, 0.7]],
   pump: [['thud', 0, 1, 0.6], ['thud', 0.16, 0.9, 0.6], ['thud', 0.5, 1, 0.6], ['thud', 0.66, 0.9, 0.6], ['engine', 0.1, 0.4, 1.3]],
-  shield: [['armor', 0, 1.0], ['glass', 0.02, 0.7, 0.8]],
-  revenge: [['boomM', 0, 1.0], ['boomM', 0.12, 0.9, 0.9]],
+  shield: [['sfField', 0, 1.0], ['armor', 0.02, 0.6], ['glass', 0.04, 0.5, 0.8]],
+  revenge: [['boomM', 0, 1.0], ['sfBoomLow2', 0.05, 0.9], ['boomM', 0.12, 0.9, 0.9]],
   standIn: [['punch', 0, 0.9], ['whoosh2', 0.05, 0.8]],
   cancel: [['inhibit', 0, 0.9], ['error', 0.1, 0.6], ['ionHit', 0.05, 0.6]],
-  counter: [['neutron', 0, 0.8], ['glitch1', 0.2, 0.9], ['boomS', 0.4, 0.7]],
+  counter: [['neutron', 0, 0.8], ['dgZapDown', 0.1, 0.7], ['glitch1', 0.2, 0.9], ['boomS', 0.4, 0.7]],
   jam: [['ionRain', 0, 0.9], ['glitch2', 0.1, 0.8], ['glitch1', 0.25, 0.8]],
   ghost: [['warpOut', 0, 0.8], ['glitch1', 0.2, 0.7]],
   riposte: [['shunt', 0, 0.9], ['hit', 0.15, 0.9]],
   evac: [['takeoff', 0, 0.8, 1.15], ['servo', 0.3, 0.5]],
   insure: [['bong', 0, 0.6], ['coin', 0.1, 0.7], ['flip', 0.3, 0.7]],
-  phalanx: [['armor', 0, 0.8], ['armor', 0.12, 0.8, 0.9], ['armor', 0.24, 0.8, 0.8], ['impact', 0.3, 0.8]],
+  phalanx: [['sfField', 0, 0.8], ['armor', 0.12, 0.8, 0.9], ['sfField2', 0.24, 0.8], ['impact', 0.3, 0.8]],
 };
 // 战斗与流程
 const R_FX = {
@@ -172,8 +207,29 @@ const R_FX = {
   damage: [['dmg', 0, 1.0], ['heavyHit', 0, 0.6, 0.8]],
   draw: [['flip', 0, 0.6, 1.1]],
   turn: [['bong', 0, 0.5, 0.9], ['select', 0.05, 0.35]],
+  click: [['select', 0, 0.45, 1.1]],
+  heal: [['magic', 0, 0.35, 1.4, 0.25]],
+  start: [['riseA', 0, 0.6, 1, 0.3], ['vo_fight', 0.55, 1.1, 1, 0.15], ['sfBoomLow2', 0.6, 0.9]],
+  multikill: [['vo_multikill', 0, 1.1, 1, 0.15]],
+  finalround: [['sfRumble', 0, 0.5], ['vo_finalround', 0.3, 1.1, 1, 0.15]],
 };
-export function fx(name, tier = 1) { if (!ctx || muted) return; const k = name === 'kill' ? 'kill' + Math.min(3, tier || 1) : name; try { run(R_FX[k]); } catch (e) { } }
+let killTimes = [], killCalled = 0, finalCalled = false;
+export function fx(name, tier = 1) {
+  if (!ctx || muted) return;
+  const k = name === 'kill' ? 'kill' + Math.min(3, tier || 1) : name;
+  try {
+    if (name === 'start') { killTimes = []; finalCalled = false; }
+    // 残血：任何一方第一次掉到 1 点生命
+    if (name === 'damage' && tier === 1 && !finalCalled) { finalCalled = true; run(R_FX.damage); setTimeout(() => run(R_FX.finalround), 700); return; }
+    if (name === 'damage') { run(R_FX.damage); return; }
+    run(R_FX[k]);
+    // 连杀：1.5 秒内消灭 2 只以上
+    if (name === 'kill') {
+      const t = performance.now(); killTimes = killTimes.filter(x => t - x < 1500); killTimes.push(t);
+      if (killTimes.length === 2 && t - killCalled > 3000) { killCalled = t; setTimeout(() => run(R_FX.multikill), 450); }
+    }
+  } catch (e) { }
+}
 
 // ---------- 通用：出怪（按费用） ----------
 function summonGeneric(cost) {
@@ -432,9 +488,11 @@ export function play(kind, card, opts = {}) {
 }
 
 // 结算音乐：胜利是上行大和弦 + 合成器琶音，失败是下行的故障嗡鸣
-export function jingle(win) {
+export function jingle(win, flawless = false) {
   if (!ctx || muted) return;
   try {
+    if (win) run([['riseA', 0, 0.6], ['bellHeavy', 0.45, 0.8, 1.2, 0.5], ['dgPowerUp', 0.5, 0.7], [flawless ? 'vo_flawless' : 'vo_youwin', 0.9, 1.15, 1, 0.2]]);
+    else run([['downer', 0, 0.8], ['sfBoomLow2', 0.1, 0.9], ['vo_youlose', 0.8, 1.1, 1, 0.2]]);
     const t = now();
     if (win) {
       thump(t, 70, 0.9, 0.7);

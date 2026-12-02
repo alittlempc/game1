@@ -112,9 +112,10 @@ background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(90,235,255,.025
 .hc.can:hover{box-shadow:0 0 0 1px var(--cyan),0 0 26px rgba(90,235,255,.75),0 10px 24px rgba(0,0,0,.6)}
 .hc.no{filter:brightness(.5) saturate(.5)}
 .hc .tag{position:absolute;left:4px;right:4px;bottom:4px;text-align:center;font-size:10px;background:rgba(20,14,0,.82);border:1px solid rgba(255,209,102,.5);padding:1px 4px;color:#ffd166;font-family:var(--cn);clip-path:polygon(4px 0,100% 0,calc(100% - 4px) 100%,0 100%)}
-.hc .cost{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:32px;height:36px;line-height:36px;text-align:center;
+.hc .cost,.mc .cost{position:absolute;left:50%;top:-14px;transform:translateX(-50%);width:32px;height:36px;line-height:36px;text-align:center;
 font-family:Orbitron;font-weight:900;font-size:15px;color:#fff;background:linear-gradient(#1a6fb0,#062a4a);
 clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);filter:drop-shadow(0 0 6px rgba(90,200,255,.9))}
+.mc .cost{width:44px;height:50px;line-height:50px;font-size:21px;top:-20px;z-index:3}
 .hc .cost::before{content:'';position:absolute;inset:2px;z-index:-1}
 .hc .cost.poor{background:linear-gradient(#3a4252,#1a1f2a);color:#8a93a6;filter:none}
 .hc.dragging{opacity:.55;transform:translateY(-10px)}
@@ -175,6 +176,17 @@ clip-path:polygon(20px 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,0 
 .askcard{display:flex;gap:16px;align-items:flex-start}
 .askcard .mini{width:110px;flex:none;aspect-ratio:530/742;border-radius:8px;background-size:cover;box-shadow:0 0 18px rgba(90,235,255,.3)}
 
+/* 开局换牌 */
+#mull .box{max-width:min(980px,96vw);text-align:center}
+#mull-cards{display:flex;gap:14px;justify-content:center;margin:26px 0 18px;flex-wrap:nowrap}
+.mc{position:relative;width:min(150px,20vw);aspect-ratio:530/742;border-radius:9px;background-size:cover;cursor:pointer;transition:transform .15s,filter .15s,box-shadow .15s;box-shadow:0 0 16px rgba(90,235,255,.25);flex:none}
+.mc:hover{transform:translateY(-6px)}
+.mc.out{transform:translateY(8px) scale(.96);box-shadow:0 0 0 2px var(--mag),0 0 20px rgba(255,60,190,.5)}
+.mc.out::before{content:'';position:absolute;inset:0;border-radius:9px;background:rgba(4,6,12,.66);backdrop-filter:grayscale(1)}
+.mc.out::after{content:'换掉';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-12deg);font:900 22px var(--cn);color:#fff;background:rgba(255,60,190,.85);padding:4px 14px;letter-spacing:4px;white-space:nowrap;box-shadow:0 0 14px var(--mag)}
+#mull .row{justify-content:center}
+#mull p{margin-bottom:10px}
+
 /* 开始界面 */
 #start{background:radial-gradient(ellipse at 50% 30%,rgba(90,235,255,.12),transparent 55%),radial-gradient(ellipse at 80% 90%,rgba(255,60,190,.12),transparent 50%),rgba(2,3,8,.9);
 background-image:radial-gradient(ellipse at 50% 30%,rgba(90,235,255,.12),transparent 55%),radial-gradient(ellipse at 80% 90%,rgba(255,60,190,.12),transparent 50%),linear-gradient(rgba(90,235,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(90,235,255,.05) 1px,transparent 1px);background-size:auto,auto,44px 44px,44px 44px}
@@ -191,11 +203,11 @@ background-image:radial-gradient(ellipse at 50% 30%,rgba(90,235,255,.12),transpa
 .pick-t{margin:16px 0 8px;font-size:13px;color:var(--dim);font-weight:500;display:flex;align-items:center;gap:10px;letter-spacing:1px}
 .pick-t span{font-family:Orbitron;color:var(--cyan);font-size:11px}
 .pick-t::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,rgba(90,235,255,.3),transparent)}
-#start .classes{display:flex;gap:12px;flex-wrap:wrap}
+#start .classes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .cls{--a:var(--cyan);flex:1;min-width:200px;position:relative;border:1px solid rgba(255,255,255,.12);padding:16px 16px 14px 18px;background:linear-gradient(160deg,rgba(255,255,255,.04),rgba(255,255,255,.01));text-align:left;color:var(--ink);transition:all .15s;
 clip-path:polygon(0 0,calc(100% - 16px) 0,100% 16px,100% 100%,0 100%)}
 .cls::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--a);opacity:.5;transition:opacity .15s}
-.cls[data-cls=gang]{--a:#ff3cbe}.cls[data-cls=net]{--a:#5aebff}.cls[data-cls=corp]{--a:#f2c440}
+.cls[data-cls=gang]{--a:#ff3cbe}.cls[data-cls=net]{--a:#5aebff}.cls[data-cls=corp]{--a:#f2c440}.cls[data-cls=bio]{--a:#4cf0a0}
 .cls:hover{border-color:var(--a);background:linear-gradient(160deg,color-mix(in srgb,var(--a) 10%,transparent),transparent)}
 .cls.sel{border-color:var(--a);background:linear-gradient(160deg,color-mix(in srgb,var(--a) 18%,transparent),rgba(0,0,0,.2));box-shadow:inset 0 0 24px color-mix(in srgb,var(--a) 22%,transparent)}
 .cls.sel::before{opacity:1;box-shadow:0 0 12px var(--a)}
@@ -276,6 +288,8 @@ text-shadow:0 0 30px color-mix(in srgb,var(--acc) 85%,transparent),0 0 2px #fff;
 
 /* ===== 手机横屏 ===== */
 @media (max-height:560px){
+#mull .box{padding:12px 16px}#mull h2{font-size:17px;margin-bottom:4px}#mull p{font-size:12px;margin-bottom:6px}.mc{width:min(110px,17vw)}.mc .cost{width:34px;height:38px;line-height:38px;font-size:16px;top:-15px}#mull-cards{margin:18px 0 10px;gap:10px}
+
   .plate{width:178px;padding:4px 8px 5px 10px;--k:9px}
   .pl-top{margin-bottom:2px;gap:5px}.pl-tag{font-size:7px;letter-spacing:.5px}.pl-cls{font-size:12px}.pl-n{font-size:10px}.pl-n b{font-size:11px}
   .pl-row{height:14px;gap:5px}.pl-row .k{font-size:8px;width:15px}.pl-row .v{font-size:11px;min-width:30px}.pips i{height:6px}
@@ -307,10 +321,12 @@ text-shadow:0 0 30px color-mix(in srgb,var(--acc) 85%,transparent),0 0 2px #fff;
   .box h2{font-size:17px}.box p{font-size:12px;margin-bottom:10px}
   .askcard .mini{width:80px}
   #start .box{padding:14px 18px}
+  #start .intro{display:none}
   .title{font-size:28px;letter-spacing:4px}.sub{font-size:8px;margin-bottom:6px;letter-spacing:3px}
   #start .intro{font-size:11px;line-height:1.5}
   .pick-t{margin:8px 0 5px;font-size:11px}
-  .cls{min-width:150px;padding:8px 10px 8px 12px}.cls h3{font-size:15px;margin-bottom:2px}.cls p{font-size:10px;line-height:1.4}.cls .en{font-size:7px}.cls.sel::after{top:8px;right:14px;font-size:7px}
+  #start .classes{grid-template-columns:repeat(4,1fr);gap:8px}
+  .cls{min-width:0;padding:8px 10px 8px 12px}.cls h3{font-size:15px;margin-bottom:2px}.cls p{font-size:10px;line-height:1.4}.cls .en{font-size:7px}.cls.sel::after{top:8px;right:14px;font-size:7px}
   .opp{padding:5px 14px;min-height:32px;font-size:12px}
   #btn-start{font-size:15px;padding:8px 28px;min-height:40px}
   #rules ul{font-size:12px;line-height:1.6}
@@ -338,7 +354,7 @@ text-shadow:0 0 30px color-mix(in srgb,var(--acc) 85%,transparent),0 0 2px #fff;
 <div id="rotate">请把手机横过来</div>
 <div class="plate cut" id="hud-ai"></div><div class="plate cut" id="hud-you"></div>
 <div id="banner">准备开始</div>
-<div id="topright"><button class="btn ghost" id="btn-sfx">音效：开</button><button class="btn ghost" id="btn-cine">动画：开</button><button class="btn ghost" id="btn-view" title="右键拖动旋转，滚轮缩放">视角复位</button><button class="btn ghost" id="btn-log">日志</button><button class="btn ghost" id="btn-rules">规则</button><button class="btn ghost" id="btn-new">重新开始</button></div>
+<div id="topright"><button class="btn ghost" id="btn-sfx">音效：开</button><button class="btn ghost" id="btn-voice">语音：开</button><button class="btn ghost" id="btn-cine">动画：开</button><button class="btn ghost" id="btn-view" title="右键拖动旋转，滚轮缩放">视角复位</button><button class="btn ghost" id="btn-log">日志</button><button class="btn ghost" id="btn-rules">规则</button><button class="btn ghost" id="btn-new">重新开始</button></div>
 <div id="log" class="cut"><h3>对局日志</h3><div id="loglines"></div></div>
 <div id="preview"><div class="img"></div><div class="info cut"></div></div>
 <div id="hint" class="cut"><span id="hint-text"></span><span id="hint-btns" style="display:flex;gap:8px"></span></div>
@@ -349,6 +365,7 @@ text-shadow:0 0 30px color-mix(in srgb,var(--acc) 85%,transparent),0 0 2px #fff;
 <svg id="arrow" width="100%" height="100%"><path id="arrow-path" d=""/><g id="arrow-head"><path d="M0,0 L-22,-12 L-16,0 L-22,12 Z"/></g></svg>
 <div id="pop" class="cut"></div>
 
+<div class="overlay" id="mull"><div class="box"><h2>开局换牌</h2><p id="mull-text"></p><div id="mull-cards"></div><div class="row"><button class="btn primary" id="mull-ok">保留全部</button></div></div></div>
 <div class="overlay" id="ask"><div class="box"><div class="askcard"><div class="mini" id="ask-img" style="display:none"></div><div><h2 id="ask-title"></h2><p id="ask-text"></p></div></div><div class="row" id="ask-btns"></div></div></div>
 
 <div class="overlay show" id="start"><div class="box">
@@ -361,10 +378,11 @@ text-shadow:0 0 30px color-mix(in srgb,var(--acc) 85%,transparent),0 0 2px #fff;
 <button class="cls sel" data-cls="gang"><span class="en">CHROME GANG</span><h3 style="color:#ff6ad0">义体帮</h3><p>街头改造帮派。超频连击、强化、人多势众，适合抢节奏。</p></button>
 <button class="cls" data-cls="net"><span class="en">GHOST NET</span><h3 style="color:#5aebff">幽灵网络</h3><p>黑客组织。偷看、病毒、隐身、反制，适合拖住对手。</p></button>
 <button class="cls" data-cls="corp"><span class="en">CORP SECURITY</span><h3 style="color:#f2c440">企业安保</h3><p>巨型公司的安保部队。装甲、堡垒、反击、收购，以守为攻。</p></button>
+<button class="cls" data-cls="bio"><span class="en">BIOTECH ORDER</span><h3 style="color:#4cf0a0">仿生教团</h3><p>地下诊所与生物科技教团。前期回血拖住对手，后期唤醒巨像和审判天使。</p></button>
 </div>
 <h3 class="pick-t"><span>02</span>选对手的职业</h3>
 <div class="opps" id="pick-opp">
-<button class="opp sel" data-cls="random">随机</button><button class="opp" data-cls="gang">义体帮</button><button class="opp" data-cls="net">幽灵网络</button><button class="opp" data-cls="corp">企业安保</button>
+<button class="opp sel" data-cls="random">随机</button><button class="opp" data-cls="gang">义体帮</button><button class="opp" data-cls="net">幽灵网络</button><button class="opp" data-cls="corp">企业安保</button><button class="opp" data-cls="bio">仿生教团</button>
 </div>
 <div class="row" style="margin-top:20px;align-items:center;gap:16px"><button class="btn primary" id="btn-start">开始对战</button><span class="note">可以选同职业对战。先后手随机。</span></div>
 </div></div>
@@ -372,14 +390,21 @@ text-shadow:0 0 30px color-mix(in srgb,var(--acc) 85%,transparent),0 0 2px #fff;
 <div class="overlay" id="rules"><div class="box">
 <h2>规则速览</h2>
 <ul>
-<li><b>能量</b>：双方起手各 4 张。每回合开始能量上限 +1（最多 8）并补满，再抽 1 张牌（先手第一回合不抽）。后手第一回合直接有 2 点能量，之后照常增长。没花完的能量可以留到对手回合打事件牌。</li>
+<li><b>能量</b>：双方起手各 4 张，开局可以换一次牌：选任意张洗回牌库，补抽同样张数。每回合开始能量上限 +1（最多 8）并补满，再抽 1 张牌（先手第一回合不抽）。后手第一回合直接有 2 点能量，之后照常增长。没花完的能量可以留到对手回合打事件牌。</li>
 <li><b>出牌</b>：能量够就能连续出牌。把手牌拖到牌桌上松开即可打出；效果牌要拖到发光的目标上（也可以直接点手牌）。怪物费用按等级：★ 1、★★ 3、★★★ 5（深网之眼 6）。等级星对应的战力：★ 1–3，★★ 4–7，★★★ 8–10。暗出只露等级星；明出会立刻触发「翻开时」技能。</li>
 <li><b>召唤条件</b>：★★★ 大怪除了费用还有条件，比如吃掉自己场上一只怪、弃牌堆里要有怪物等，写在卡牌说明里。</li>
+<li><b>选择与随机</b>：卡牌上写「选择」的目标都由你自己挑（比如「选择吃掉你的一只怪物」）；只有写明「随机」的才是随机决定，目前只有【重装机甲】的召唤条件（随机吃掉你一只怪物）和【脚本小子】（对手随机弃 1 张手牌）。</li>
 <li><b>攻击</b>：场上发绿光的怪物可以攻击，把它拖到对面半场松开。刚上场的怪物当回合不能攻击；每只怪每回合攻击 1 次（超频 2 次）。</li>
+<li><b>战力 ≤0</b>：战力被减到 0 或以下却还留在场上的怪物（比如靠装甲挡下了消灭），不能攻击，但仍可以拦截。</li>
+<li><b>堡垒与隐身</b>：明置的堡垒怪去拦截【隐身】攻击者时，堡垒 +2 和隐身 −3 都算，合计 −1，所以看起来像堡垒没生效。暗置的怪物拦截不受隐身影响。交战记录里会列出每一项加减。</li>
 <li><b>拦截</b>：对手攻击时，你选一只怪拦截或不拦截。每只怪每个对手回合最多拦截 1 次。双方翻开比战力，高的消灭低的，打平同归于尽；不拦截则失去 1 点生命。</li>
 <li><b>事件牌</b>：要花能量，时机出现时会弹窗问你。每人每回合最多 1 张。</li>
 <li><b>胜负</b>：对手 6 点生命归零就赢。牌库抽空后每次抽牌失去 1 点生命。</li>
+<li><b>生命上限</b>：双方开局 6 点生命、上限 6。回血不能超过上限，但仿生教团的【基因改造者】【基因血清】【复生巨像】可以把上限提高。</li>
+<li><b>加时</b>：打到第 60 回合还没分出胜负，就进入加时：每回合开始时当前玩家失去 1 点生命（每 10 回合多失去 1 点），并且无法再恢复生命。</li>
+<li><b>仿生教团</b>：前期的小怪死掉、翻开时都会回血，效果牌也能回血。本局累计回血达到 4 点能召唤【复生巨像】。生命上限越高，后期越强：上限每比 7 多 1 点，【审判天使】就多消灭一只怪物；上限大于 9 时，【天罚】让对手失去 5 点生命。</li>
 <li><b>音效</b>：出怪和效果牌有音效，费用越高越夸张；主脑、深网之眼、重装机甲、帮派老大有专属音效（暗出时只放通用音效，不会泄露身份）。★★★ 大怪登场和几张强力效果牌（帮派战争、穿甲火箭、围殴、劫持、病毒扩散、恶意收购、清场程序）有专属动画，点击可跳过。右上角可以分别关闭音效和动画。</li>
+<li><b>语音</b>：开局、连杀、残血、胜负和几张强力牌（穿甲火箭、人肉炸弹、帮派集结、帮派战争、清场程序）有英文播报。右上角「语音」可以单独关掉，音效照常。</li>
 <li><b>视角</b>：右键拖动旋转牌桌，滚轮缩放，「视角复位」回到默认。手机上用双指拖动旋转、双指捏合缩放。</li><li><b>看大图</b>：电脑上鼠标停在卡牌上；手机上长按卡牌。</li>
 </ul>
 <h2 style="font-size:17px">关键词</h2>

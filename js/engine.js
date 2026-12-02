@@ -11,7 +11,7 @@ class Cr {
   constructor(card, owner, up) {
     this.uid = ++UID; this.card = card; this.owner = owner; this.up = up; this.known = up;
     this.armorUsed = false; this.bonus = 0; this.kw = new Set(card.kw);
-    this.attacksLeft = 0; this.blocksLeft = 1; this.tmp = 0; this.noAttack = false; this.born = -1;
+    this.attacksLeft = 0; this.blocksLeft = card.blk ?? 1; this.tmp = 0; this.noAttack = false; this.born = -1;
   }
 }
 function shuffle(a, rnd) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -45,8 +45,11 @@ export class Game {
     let pw = card.power + cr.bonus + (cr.tmp || 0);
     for (const o of this.p[cr.owner].board) if (o !== cr && o.up && o.card.cont === 'drum') pw += 1;
     if (card.cont === 'pack' && this.p[cr.owner].board.length > 1) pw += 2;
+    if (card.cont === 'vital') pw += Math.max(0, this.p[cr.owner].life - 5);
     return pw;
   }
+  // 战力 ≤0 的怪物不能攻击
+  canAttack(cr) { return cr.attacksLeft > 0 && this.staticPw(cr) > 0; }
   resolve(A, Acard, B, Bcard, bWasUp, amod = 0, bmod = 0) {
     const akw = new Set([...Acard.kw, ...[...A.kw].filter(k => !A.card.kw.includes(k))]);
     const bkw = new Set([...Bcard.kw, ...[...B.kw].filter(k => !B.card.kw.includes(k))]);
@@ -58,8 +61,21 @@ export class Game {
     if (Bcard.cont === 'mirror') pb = pa;
     return { ad: bkw.has('病毒') || pb >= pa, bd: akw.has('病毒') || pa >= pb, pa, pb };
   }
-  val(card) { if (card.typ !== 'unit') return 1.0; let v = 0.6 + card.power / 3; if (card.death === 'boom') v -= 0.8; return v; }
+  // 交战战力明细：原始 + 堡垒/隐身/事件等修正
+  pwNote(A, Acard, B, Bcard, bWasUp, mod, isA) {
+    const me = isA ? A : B, card = isA ? Acard : Bcard, parts = [];
+    const kw = new Set([...card.kw, ...me.kw]), akw = new Set([...Acard.kw, ...A.kw]);
+    if (card.cont === 'mirror') return '（镜像：等于对方）';
+    if (!isA && kw.has('堡垒')) parts.push('堡垒 +2');
+    if (!isA && card.weakBlock) parts.push(`拦截弱点 −${card.weakBlock}`);
+    if (!isA && akw.has('隐身') && bWasUp) parts.push('对方隐身 −3');
+    if (mod) parts.push(`事件 ${mod > 0 ? '+' : '−'}${Math.abs(mod)}`);
+    return parts.length ? `（原 ${this.staticPw(me, card)}，${parts.join('，')}）` : '';
+  }
+  val(card) { if (card.typ !== 'unit') return 1.0; let v = 0.6 + card.power / 3; if (card.death === 'boom') v -= 0.8; if (['heal1', 'heal2', 'heal3', 'healDraw', 'heal2Draw', 'clone'].includes(card.death)) v -= 0.35; return v; }
   dmgVal(life) { return life <= 1 ? 100 : 0.6 + 3 / life; }
+  // 回 g 点血对 AI 值多少：血越少越值钱
+  healVal(a, g) { if (g <= 0) return 0; const l = this.p[a].life; return g * (0.25 + 1.6 / Math.max(1, l)); }
   pairEv(viewer, A, B, Acard, Bcard, bUp, amod = 0, bmod = 0) {
     const { ad, bd } = this.resolve(A, Acard, B, Bcard, bUp, amod, bmod);
     const dl = this.p[B.owner].life;
@@ -109,6 +125,7 @@ export class Game {
       case 'sacTier2': return P.board.some(o => o.card.tier === 2);
       case 'up2': return P.board.filter(o => o.up).length >= 2;
       case 'payLife': return P.life > (this.cfg.payLife ?? 2);
+      case 'healed4': return (P.healed || 0) >= (VARS.colossusReq ?? 4);
       default: return true;
     }
   }
@@ -123,10 +140,34 @@ export class Game {
     if (c.typ === 'event') return '事件牌在时机出现时才能打出。';
     if (c.cost > P.mana) return `能量不够：需要 ${c.cost}，你只有 ${P.mana}。`;
     if (c.typ === 'unit') {
-      if (!this.reqOk(a, c)) return { sacRandom: '场上需要另一只怪物给它吃。', grave2: '你的弃牌堆里还不到 2 只怪物。', hidden2: '你场上还不到 2 只暗置怪物。', sacTier2: '你场上没有 ★★ 怪物可以吃。', up2: '你场上还不到 2 只明置怪物。', payLife: '你的生命不够支付（要多于 2）。' }[c.req];
+      if (!this.reqOk(a, c)) return { sacRandom: '场上需要另一只怪物给它吃。', grave2: '你的弃牌堆里还不到 2 只怪物。', hidden2: '你场上还不到 2 只暗置怪物。', sacTier2: '你场上没有 ★★ 怪物可以吃。', up2: '你场上还不到 2 只明置怪物。', payLife: '你的生命不够支付（要多于 2）。', healed4: `本局累计恢复的生命还不到 ${VARS.colossusReq ?? 4} 点（现在 ${P.healed || 0} 点）。` }[c.req];
       return '场上最多 6 只怪物。';
     }
     return '现在没有合适的目标。';
+  }
+  // 恢复生命（不超过上限），记录本局累计，并让圣歌修女成长
+  heal(i, n, why = '') {
+    const P = this.p[i]; let g = Math.max(0, Math.min(n, P.maxLife - P.life));
+    if (g <= 0) return 0;
+    if (this.inOvertime()) { this.L(`加时中无法恢复生命（${why || '回血'}失效）`); return 0; }
+    if (P.healCap != null && g > P.healCap) { this.L(`天网封锁：${this.name(i)}本次最多恢复 ${P.healCap} 点`); g = P.healCap; if (g <= 0) return 0; }
+    if (P.watchBy != null) { const W = this.p[P.watchBy]; if (W.deck.length) { const c = W.deck.pop(); if (W.hand.length >= 10) W.grave.push(c); else W.hand.push(c); this.L(`天网监控：${this.name(i)}回血，${this.name(P.watchBy)}抽 1 张牌`, 'effect'); } }
+    P.life += g; P.healed = (P.healed || 0) + g; this.ui.fx?.('heal', g);
+    this.L(`${why ? why + '：' : ''}${this.name(i)}恢复 ${g} 点生命 → ${P.life}`, 'heal');
+    for (const o of P.board) if (o.card.cont === 'hymn' && (o.hymn || 0) < 4) { o.hymn = (o.hymn || 0) + 1; o.bonus += 1; if (o.up || o.owner === 0) this.L(`【${o.card.name}】随回血成长：战力 +1 → ${this.staticPw(o)}`, 'effect'); }
+    return g;
+  }
+  inOvertime() { const sd = this.cfg.suddenDeath ?? VARS.sd ?? 60; return sd && this.turns >= sd; }
+  maxUp(i, n, why) { const P = this.p[i]; P.maxLife += n; this.L(`${why}：${this.name(i)}的生命上限 +${n} → ${P.maxLife}`, 'heal'); }
+  async deathFx(cr, eaten) {
+    const d = cr.card.death, me = cr.owner;
+    if (d === 'boom') await this.damage(1 - me, 1, '自爆无人机');
+    if (d === 'draw1') { await this.draw(me, 1); this.L(`【${cr.card.name}】：${this.name(me)}抽 1 张牌`); }
+    if (d === 'heal2') this.heal(me, 2, cr.card.name);
+    if (d === 'heal3') this.heal(me, 3, cr.card.name);
+    if (d === 'heal1') this.heal(me, 1, cr.card.name);
+    if (d === 'healDraw' || d === 'heal2Draw') { this.heal(me, d === 'healDraw' ? 1 : 2, cr.card.name); await this.draw(me, 1); }
+    if (d === 'clone' && !eaten && this.p[me].board.length < MAX_BOARD) { const t = new Cr(TOKENS.clone(), me, false); t.born = this.turns; this.p[me].board.push(t); this.L(`再生工厂：${this.name(me)}暗置放入一只 ★ 怪物${me === 0 ? '（培养体）' : ''}`); }
   }
   async sacrifice(cr, why = '作为召唤代价') {
     const pl = this.p[cr.owner];
@@ -134,8 +175,7 @@ export class Game {
     pl.board.splice(pl.board.indexOf(cr), 1); pl.grave.push(cr.card);
     this.L(`${this.name(cr.owner)}的【${cr.card.name}】被吃掉，${why}`, 'kill');
     await this.pause(300);
-    if (cr.card.death === 'boom') await this.damage(1 - cr.owner, 1, '自爆无人机');
-    if (cr.card.death === 'draw1') { await this.draw(cr.owner, 1); this.L(`【${cr.card.name}】：${this.name(cr.owner)}抽 1 张牌`); }
+    await this.deathFx(cr, true);
   }
   canAttackNow(o) { return !o.noAttack; }
   freeAttack(P) { for (const o of P.board) if (!o.noAttack && o.attacksLeft === 0 && o.born === this.turns) o.attacksLeft = o.kw.has('超频') ? 2 : 1; }
@@ -171,8 +211,8 @@ export class Game {
     await this.pause(350);
     await this.trigger(cr, inCombat, enemy);
   }
-  goodReveal(cr) { return !!cr.card.reveal && ['whisper', 'peek', 'abyss', 'boss', 'draw', 'salvage', 'snipe', 'heal1', 'shieldAlly', 'demo', 'smallBuff', 'energy', 'execBuff'].concat(['flipDown', 'echo']).includes(cr.card.reveal); }
-  flipScore(cr) { const r = cr.card.reveal; return { abyss: 2.2, boss: 1.6, whisper: 1.3, demo: 1.3, snipe: 1.0, execBuff: 1.0, salvage: 0.9, smallBuff: 0.8, draw: 0.7, heal1: 0.7, peek: 0.5, shieldAlly: 0.6, energy: 0.4, echo: 0.6, flipDown: 0.3 }[r] || 0; }
+  goodReveal(cr) { return !!cr.card.reveal && ['whisper', 'peek', 'abyss', 'boss', 'draw', 'salvage', 'snipe', 'heal1', 'shieldAlly', 'demo', 'smallBuff', 'energy', 'execBuff', 'heal2', 'gene', 'judge', 'colossus', 'heal1Draw', 'heal2Draw'].concat(['flipDown', 'echo']).includes(cr.card.reveal); }
+  flipScore(cr) { const r = cr.card.reveal; return { abyss: 2.2, boss: 1.6, whisper: 1.3, demo: 1.3, snipe: 1.0, execBuff: 1.0, salvage: 0.9, smallBuff: 0.8, draw: 0.7, heal1: 0.7, peek: 0.5, shieldAlly: 0.6, energy: 0.4, echo: 0.6, flipDown: 0.3, heal2: 0.9, gene: 0.9, judge: 2.2, colossus: 1.0, heal1Draw: 1.0, heal2Draw: 1.3 }[r] || 0; }
   async chooseFrom(i, cands, prompt, aiPick, optional = false) {
     if (!cands.length) return null;
     if (this.isAI(i)) return aiPick(cands);
@@ -249,7 +289,23 @@ export class Game {
       const v = await this.chooseFrom(me, t, '企业狙击手：选择对手一只明置怪物，战力永久 −2', c => c.reduce((a, b) => this.staticPw(b) > this.staticPw(a) ? b : a));
       if (v) { v.bonus -= 2; this.L(`【${v.card.name}】战力 −2 → ${this.staticPw(v)}`); if (this.staticPw(v) <= 0) await this.kill(v, '狙击'); }
     } else if (r === 'heal1') {
-      if (P.life < P.maxLife) { P.life += 1; this.L(`公关经理：${this.name(me)}恢复 1 点生命 → ${P.life}`); }
+      this.heal(me, 1, cr.card.name);
+    } else if (r === 'heal2') {
+      this.heal(me, 2, cr.card.name);
+    } else if (r === 'heal1Draw' || r === 'heal2Draw') {
+      this.heal(me, r === 'heal1Draw' ? 1 : 2, cr.card.name); await this.draw(me, 1); this.L(`【${cr.card.name}】：${this.name(me)}抽 1 张牌`);
+    } else if (r === 'colossus') {
+      this.maxUp(me, 1, cr.card.name); this.heal(me, 2, cr.card.name);
+    } else if (r === 'gene') {
+      this.maxUp(me, 1, cr.card.name); this.heal(me, 1, cr.card.name);
+    } else if (r === 'judge') {
+      const n = Math.min(VARS.judgeCap ?? 9, 1 + Math.max(0, P.maxLife - (VARS.judgeBase ?? 7)));
+      for (let k = 0; k < n; k++) {
+        const t = O.board.filter(o => o !== enemy);
+        const v = await this.chooseFrom(me, t, `审判天使：选择对手一只怪物消灭（第 ${k + 1}/${n} 只）`, c => c.reduce((a, b) => avg(this.belief(me, b).map(x => this.val(x))) + (b.up ? this.staticPw(b) * 0.05 : 0) > avg(this.belief(me, a).map(x => this.val(x))) + (a.up ? this.staticPw(a) * 0.05 : 0) ? b : a));
+        if (!v) break;
+        v.up = v.known = true; await this.kill(v, '审判天使');
+      }
     } else if (r === 'execBuff') {
       for (const o of P.board) if (o !== cr) o.bonus += 1;
       this.L(`公司执行官：${this.name(me)}的其他怪物战力永久 +1`);
@@ -266,8 +322,18 @@ export class Game {
 
   async damage(i, n, why = '') {
     const P = this.p[i];
+    if (P.fogT === this.turns) { const allow = Math.max(0, (VARS.fogN ?? 1) - (P.fogLost || 0)); if (n > allow) { this.L(`雾化屏障：${this.name(i)}本回合最多再失去 ${allow} 点`); n = allow; } if (n <= 0) return; }
+    else if (VARS.fog === 'ev' && this.cur !== i && why !== '牌库耗尽' && await this.offerEv(i, 'fog', `你将失去 ${n} 点生命。使用【雾化屏障】让你本回合最多失去 ${VARS.fogN ?? 1} 点？`, this.p[1 - i].board.filter(o => this.canAttack(o)).length >= 1 && (n >= 2 || P.life <= 7))) { P.fogT = this.turns; P.fogLost = 0; n = Math.min(n, VARS.fogN ?? 1); }
+    if (P.dmgCap != null && why && why !== '牌库耗尽' && n > P.dmgCap) { this.L(`天网防火墙：${this.name(i)}本次只失去 ${P.dmgCap} 点（原 ${n}）`); n = P.dmgCap; }
     if (await this.offerEv(i, 'shield', `你将失去 ${n} 点生命${why ? `（${why}）` : ''}。使用【紧急护甲】防止？`, P.life - n <= 0 || P.life <= 3)) return;
-    P.life -= n; this.ui.fx?.('damage'); this.L(`${this.name(i)}失去 ${n} 点生命 → ${P.life}${why ? ' ' + why : ''}`, 'dmg');
+    if (P.life - n <= 0) {
+      if (P.undyingT === this.turns) { n = P.life - 1; this.L(`不死协议：${this.name(i)}本回合生命不会低于 1`); }
+      else if (P.saveOnce) { P.saveOnce = false; P.undyingT = this.turns; n = P.life - 1; this.L(`不死协议生效：${this.name(i)}免于死亡，生命保留 1 点，本回合不会再低于 1`, 'heal'); }
+      else if (VARS.save === 'ev' && await this.offerEv(i, 'save', `你将失去 ${n} 点生命并死亡。使用【不死协议】？`, true)) { P.undyingT = this.turns; n = P.life - 1; this.L(`不死协议：${this.name(i)}生命保留 1 点，本回合不会再低于 1`, 'heal'); if (VARS.saveHeal) { P.life -= n; n = 0; this.heal(i, VARS.saveHeal, '不死协议'); } }
+      if (n <= 0) return;
+    }
+    if (P.fogT === this.turns) P.fogLost = (P.fogLost || 0) + n;
+    P.life -= n; this.ui.fx?.('damage', P.life); this.L(`${this.name(i)}失去 ${n} 点生命 → ${P.life}${why ? ' ' + why : ''}`, 'dmg');
     await this.pause(300);
     this.checkOver();
   }
@@ -297,9 +363,11 @@ export class Game {
     this.ui.fx?.('kill', cr.card.tier);
     this.L(`${this.name(cr.owner)}的【${cr.card.name}】被消灭${why ? '（' + why + '）' : ''}`, 'kill');
     await this.pause(250);
-    if (cr.card.death === 'boom') await this.damage(1 - cr.owner, 1, '自爆无人机');
-    if (cr.card.death === 'draw1') { await this.draw(cr.owner, 1); this.L(`【${cr.card.name}】：${this.name(cr.owner)}抽 1 张牌`); }
-    if (await this.offerEv(cr.owner, 'insure', `你的【${cr.card.name}】被消灭了。使用【保险理赔】抽 1 张牌并恢复 1 点生命？`, pl.deck.length > 2)) { await this.draw(cr.owner, 1); pl.life = Math.min(pl.maxLife, pl.life + 1); this.L(`保险理赔：${this.name(cr.owner)}恢复 1 点生命 → ${pl.life}`); }
+    await this.deathFx(cr, false);
+    if (await this.offerEv(cr.owner, 'insure', `你的【${cr.card.name}】被消灭了。使用【保险理赔】抽 1 张牌并恢复 1 点生命？`, pl.deck.length > 2)) { await this.draw(cr.owner, 1); this.heal(cr.owner, 1, '保险理赔'); }
+    if (!cr.card.token && pl.grave.includes(cr.card) && await this.offerEv(cr.owner, 'revive', `你的【${cr.card.name}】被消灭了。使用【复苏术】把它收回手上，并恢复 1 点生命？`, this.val(cr.card) >= 1.6 || cr.card.tier === 3)) {
+      pl.grave.splice(pl.grave.lastIndexOf(cr.card), 1); pl.hand.push(cr.card); this.L(`复苏术：【${cr.card.name}】回到${this.name(cr.owner)}手上`); this.heal(cr.owner, 1, '复苏术');
+    }
     return true;
   }
 
@@ -332,17 +400,22 @@ export class Game {
       case 'spread': return null;
       case 'exposeKill': return O.board.filter(o => !o.up);
       case 'exploit': return O.board.slice();
+      case 'bloodSpike': return O.board.slice();
+      case 'offering': return P.board.slice();
+      case 'bloodPrice': return P.life > 2 ? O.board.slice() : [];
+      case 'ascend': return P.board.slice();
+      case 'siphon': return O.board.slice();
       default: return null;
     }
   }
   effPlayable(a, c) {
     if (c.cost > this.p[a].mana) return false;
     const t = this.effTargets(a, c);
-    if (t === null) { if (c.eff === 'rally' || c.eff === 'bonusAll') return this.p[a].board.length > 0; if (c.eff === 'sweep') return this.p[1 - a].board.length > 0; if (c.eff === 'war') return this.p[a].board.length > 0; if (c.eff === 'swarm') return this.p[a].board.length < MAX_BOARD; if (c.eff === 'spread') return this.p[a].board.length > 0; if (c.eff === 'ddos') return true; if (c.eff === 'draw2') return this.p[a].deck.length > 0; if (c.eff === 'expose') return this.p[1 - a].board.some(o => !o.up); if (c.eff === 'heal') return this.p[a].life < this.p[a].maxLife; return true; }
+    if (t === null) { if (c.eff === 'rally' || c.eff === 'bonusAll') return this.p[a].board.length > 0; if (c.eff === 'sweep') return this.p[1 - a].board.length > 0; if (c.eff === 'war') return this.p[a].board.length > 0; if (c.eff === 'swarm') return this.p[a].board.length < MAX_BOARD; if (c.eff === 'spread') return this.p[a].board.length > 0; if (c.eff === 'ddos') return true; if (c.eff === 'draw2') return this.p[a].deck.length > 0; if (c.eff === 'expose') return this.p[1 - a].board.some(o => !o.up); if (c.eff === 'heal') return this.p[a].life < this.p[a].maxLife; if (c.eff === 'purify') return VARS.purOne ? this.p[1 - a].board.length > 0 : this.p[0].board.length + this.p[1].board.length > 0; return true; }
     return t.length > 0;
   }
   effPrompt(c) {
-    return { suppress: '火力压制：选择对手一只怪物', upgrade: '黑市改装：选择你的一只怪物', charge: '超频冲锋：选择你的一只怪物，本回合多攻击一次', hijack: '劫持：选择对手一只战力 ≤4 的明置怪物', purge: '定点清除：选择对手一只 ★ 怪物', reset: '系统重启：选择你的一只明置怪物', armorUp: '护盾部署：选择你的一只怪物', strike: '精准打击：选择对手一只怪物', buyout: '恶意收购：选择对手一只 ★★ 或 ★★★ 怪物', scrapDraw: '拆解回收：选择你要吃掉的一只怪物', implant: '义体移植：选择要强化的你的怪物', meatBomb: '人肉炸弹：选择对手一只怪物', gangUp: '围殴：选择对手一只怪物', rocket: '穿甲火箭：选择对手一只 ★★★ 或战力 ≥7 的怪物', bounce: '资产重组：选择你要收回的一只怪物', layoff: '裁员优化：选择你要吃掉的一只 ★ 怪物', quarantine: '隔离协议：选择对手一只怪物', lawsuit: '律师函：选择对手一只 ★★ 或 ★★★ 怪物', merger: '战略合作：选择要强化的你的怪物', reload: '重新加载：选择你的一只明置怪物', exposeKill: '暴露漏洞：选择对手一只暗置怪物', exploit: '漏洞利用：选择对手一只怪物' }[c.eff];
+    return { suppress: '火力压制：选择对手一只怪物', upgrade: '黑市改装：选择你的一只怪物', charge: '超频冲锋：选择你的一只怪物，本回合多攻击一次', hijack: '劫持：选择对手一只战力 ≤4 的明置怪物', purge: '定点清除：选择对手一只 ★ 怪物', reset: '系统重启：选择你的一只明置怪物', armorUp: '护盾部署：选择你的一只怪物', strike: '精准打击：选择对手一只怪物', buyout: '恶意收购：选择对手一只 ★★ 或 ★★★ 怪物', scrapDraw: '拆解回收：选择你要吃掉的一只怪物', implant: '义体移植：选择要强化的你的怪物', meatBomb: '人肉炸弹：选择对手一只怪物', gangUp: '围殴：选择对手一只怪物', rocket: '穿甲火箭：选择对手一只 ★★★ 或战力 ≥7 的怪物', bounce: '资产重组：选择你要收回的一只怪物', layoff: '裁员优化：选择你要吃掉的一只 ★ 怪物', quarantine: '隔离协议：选择对手一只怪物', lawsuit: '律师函：选择对手一只 ★★ 或 ★★★ 怪物', merger: '战略合作：选择要强化的你的怪物', reload: '重新加载：选择你的一只明置怪物', exposeKill: '暴露漏洞：选择对手一只暗置怪物', exploit: '漏洞利用：选择对手一只怪物', bloodSpike: '血刺：选择对手一只怪物', offering: '献祭仪式：选择要吃掉的你的怪物', bloodPrice: '生命献祭：选择对手一只怪物消灭', ascend: '基因飞升：选择你的一只怪物', siphon: '生命虹吸：选择对手一只怪物' }[c.eff];
   }
   aiEffectScore(a, c) {
     const P = this.p[a], O = this.p[1 - a];
@@ -358,7 +431,10 @@ export class Game {
         const o = t.reduce((x, y) => this.attackEv(a, y) > this.attackEv(a, x) ? y : x);
         return [this.attackEv(a, o) + 0.3, o];
       }
+      case 'fogFx': { const atk = O.board.length; return [P.fogT === this.turns + 1 ? 0 : (atk >= 3 ? 2.5 : atk >= 2 ? 1.5 : 0.2) + (P.life <= 6 ? 1.5 : 0) + (VARS.fogDraw ? 0.6 : 0), null]; }
+      case 'saveFx': return [P.saveOnce ? 0 : 0.6 + (P.life <= 5 ? 2 : P.life <= 8 ? 0.8 : 0) + (O.board.length >= 3 ? 0.8 : 0) + (VARS.saveDraw ? 0.6 : 0), null];
       case 'draw2': return [P.deck.length ? (P.hand.length <= 3 ? 1.5 : 1.0) : 0, null];
+      case 'skynet': { const m = VARS.sky, bio = O.cls === 'bio'; let v = P.deck.length ? 0.6 : 0; if ((m === 'heal' || m === 'both') && O.healCap == null) v += bio ? 2.4 : 0.3; if (m === 'draw' && O.watchBy == null) v += bio ? 2.2 : 0.3; if (m === 'fx' && O.fxWatchBy == null) v += 1.6; if (m === 'fxh' && O.fxWatchBy == null) v += bio ? 3.0 : 1.6; if ((m === 'dmg' || m === 'both') && P.dmgCap == null) v += bio ? 1.6 + (P.life <= 6 ? 1.5 : 0) : 0.2; return [v, null]; }
       case 'heal': return [P.life <= P.maxLife - 2 ? 1.8 : P.life < P.maxLife ? 0.8 : 0, null];
       case 'expose': return [0.6 * O.board.filter(o => !o.up).length, null];
       case 'hijack': { const t = this.effTargets(a, c); if (!t.length) return [0, null]; const o = t.reduce((x, y) => this.val(y.card) > this.val(x.card) ? y : x); return [2 * this.val(o.card), o]; }
@@ -367,7 +443,7 @@ export class Game {
       case 'reload': { const t = this.effTargets(a, c); if (!t.length) return [0, null]; const o = t.reduce((x, y) => this.flipScore(y) > this.flipScore(x) ? y : x); const s = this.flipScore(o); if (o.card.reveal === 'abyss' && !O.board.some(q => !q.up)) return [0, null]; if (o.card.reveal === 'boss' && !O.board.some(q => q.up && this.staticPw(q) <= 4)) return [0, null]; return [s * 1.2 + 0.3, o]; }
       case 'swarm': { const free = MAX_BOARD - P.board.length; return [free >= (VARS.swarmN ?? 2) ? 1.5 : free >= 1 ? 0.7 : 0, null]; }
       case 'ddos': return [O.maxMana >= 3 ? 1.1 + (O.hand.some(h => h.cost >= 5) ? 0.4 : 0) : 0.2, null];
-      case 'spread': { const att = P.board.filter(o => o.attacksLeft > 0 && !o.kw.has('病毒')); const tgt = O.board.length; return [att.length >= 2 && tgt ? 0.55 * Math.min(att.length, tgt) + 0.2 : 0, null]; }
+      case 'spread': { const att = P.board.filter(o => this.canAttack(o) && !o.kw.has('病毒')); const tgt = O.board.length; return [att.length >= 2 && tgt ? 0.55 * Math.min(att.length, tgt) + 0.2 : 0, null]; }
       case 'exploit': { const f = (P.flips || 0) * (VARS.exploitPer ?? 2); if (!f || !O.board.length) return [0, null]; const sc = o => avg(this.belief(a, o).map(x => (x.power + o.bonus) <= f ? this.val(x) * 1.2 : 0.1)); const o = O.board.reduce((x, y) => sc(y) > sc(x) ? y : x); return [sc(o), o]; }
       case 'scrapDraw': { const t = P.board.filter(o => o.card.tier === 1 && (o.noAttack || this.turns > 8)); if (!t.length || P.deck.length < 3) return [0, null]; const o = this.smallest(t); return [2.0 - this.val(o.card), o]; }
       case 'implant': { const t = this.effTargets(a, c); if (!t.length) return [0, null]; const o = t.reduce((x, y) => this.val(y.card) > this.val(x.card) ? y : x); const s = this.smallest(P.board.filter(q => q !== o && q.card.tier === 1)); return [1.4 - this.val(s.card) * 0.4 + (o.attacksLeft > 0 ? 0.3 : 0), o]; }
@@ -379,7 +455,7 @@ export class Game {
       }
       case 'gangUp': {
         if (!O.board.length) return [0, null];
-        const sum = P.board.reduce((s, o) => s + this.staticPw(o), 0), lost = P.board.filter(o => o.attacksLeft > 0).length * 0.35;
+        const sum = P.board.reduce((s, o) => s + this.staticPw(o), 0), lost = P.board.filter(o => this.canAttack(o)).length * 0.35;
         const sc = o => avg(this.belief(a, o).map(x => sum > x.power + o.bonus ? this.val(x) : 0));
         const o = O.board.reduce((x, y) => sc(y) > sc(x) ? y : x); return [sc(o) * 1.1 - lost, o];
       }
@@ -403,6 +479,24 @@ export class Game {
         const o = t.reduce((x, y) => sc(y) > sc(x) ? y : x); return [sc(o) + 0.3, o];
       }
       case 'buyout': { const t = this.effTargets(a, c); if (!t.length) return [0, null]; return [2.4, t.reduce((x, y) => this.val(y.card) > this.val(x.card) ? y : x)]; }
+      case 'firstAid': { const g = Math.min(VARS.faN ?? 2, P.maxLife - P.life); return [g > 0 ? 0.5 + this.healVal(a, g) : (P.deck.length ? 0.7 : 0), null]; }
+      case 'bloodSpike': { if (!O.board.length) return [0, null]; const sc = o => avg(this.belief(a, o).map(x => (x.power + o.bonus) <= 2 ? this.val(x) * 1.2 : 0.35)) + (o.up ? 0.1 : 0); const o = O.board.reduce((x, y) => sc(y) > sc(x) ? y : x); return [sc(o) + this.healVal(a, Math.min(1, P.maxLife - P.life)), o]; }
+      case 'serum': return [0.9 + this.healVal(a, Math.min(2, P.maxLife + 1 - P.life)), null];
+      case 'offering': { if (!P.board.length || P.maxLife - P.life < 2) return [0, null]; const o = P.board.reduce((x, y) => (this.val(y.card) - (y.card.death ? 0.6 : 0)) < (this.val(x.card) - (x.card.death ? 0.6 : 0)) ? y : x); return [this.healVal(a, Math.min(3, P.maxLife - P.life)) + (o.card.death ? 0.6 : 0) - this.val(o.card) * 0.6, o]; }
+      case 'transfuse': return [P.deck.length ? (P.hand.length <= 3 ? 1.5 : 1.0) + this.healVal(a, Math.min(1, P.maxLife - P.life)) : 0, null];
+      case 'bloodPrice': { const t = this.effTargets(a, c); if (!t.length) return [0, null]; const o = t.reduce((x, y) => avg(this.belief(a, y).map(q => this.val(q))) > avg(this.belief(a, x).map(q => this.val(q))) ? y : x); return [avg(this.belief(a, o).map(q => this.val(q))) * 1.1 + 0.4 - (P.life <= 4 ? 2.2 : 0.7), o]; }
+      case 'massRegen': return [0.4 * P.board.length + this.healVal(a, Math.min(3, P.maxLife - P.life)), null];
+      case 'smite': { const n = P.maxLife > (VARS.smiteMax ?? 9) ? (VARS.smiteDmg ?? 5) : (VARS.smiteBase ?? 2); return [O.life <= n ? 50 : n * 0.7 + (O.life - n <= 2 ? 1 : 0), null]; }
+      case 'ascend': { const x = Math.min(6, P.healed || 0); if (!P.board.length || x < 3) return [0, null]; const o = P.board.reduce((p, q) => (q.noAttack ? 0 : this.val(q.card)) > (p.noAttack ? 0 : this.val(p.card)) ? q : p); return [0.35 * x, o]; }
+      case 'siphon': { if (!O.board.length) return [0, null]; const sc = o => avg(this.belief(a, o).map(x => (x.power + o.bonus) <= 6 ? this.val(x) * 1.1 : 0.15)); const o = O.board.reduce((x, y) => sc(y) > sc(x) ? y : x); return [sc(o) + this.healVal(a, Math.min(2, P.maxLife - P.life)), o]; }
+      case 'purify': {
+        const loss = (pl, me) => pl.board.reduce((s, o) => s + avg(this.belief(a, o).map(x => (x.power + o.bonus + (o.tmp || 0)) <= (VARS.purPw ?? 3) ? this.val(x) - (me && x.death ? 0.6 : 0) : 0)), 0);
+        const k = loss(O, false) - (VARS.purOne ? 0 : loss(P, true)); return [k >= (VARS.purOne ? 1.6 : 2.2) ? k * 0.9 : 0, null];
+      }
+      case 'apocalypse': {
+        const loss = pl => pl.board.reduce((s, o) => s + avg(this.belief(a, o).map(x => (x.power + o.bonus) >= 9 ? this.val(x) : 0)), 0);
+        const k = loss(O) - loss(P); return [k >= 2 ? k * 1.0 : 0, null];
+      }
       case 'reset': {
         const t = P.board.filter(o => o.up); if (!t.length) return [0, null];
         const g = t.filter(o => ['whisper', 'peek', 'abyss', 'rehide'].includes(o.card.reveal));
@@ -414,12 +508,14 @@ export class Game {
   async playEffect(a, c, arg) {
     const P = this.p[a], O = this.p[1 - a];
     P.hand.splice(P.hand.indexOf(c), 1); P.lastPlayed = c; this.pay(a, c.cost);
-    this.ui.sfx?.('effect', c);
-    if (this.ui.cinematic) await this.ui.cinematic(c);
+    const bigSmite = c.eff === 'smite' && P.maxLife > (VARS.smiteMax ?? 9);
+    this.ui.sfx?.('effect', bigSmite ? { ...c, eff: 'smite5' } : c);
+    if (this.ui.cinematic && (c.eff !== 'smite' || bigSmite)) await this.ui.cinematic(c);
+    if (P.fxWatchBy != null) { const W = this.p[P.fxWatchBy]; if (W.deck.length) { const d = W.deck.pop(); if (W.hand.length >= 10) W.grave.push(d); else W.hand.push(d); this.L(`天网监控：${this.name(a)}打出效果牌，${this.name(P.fxWatchBy)}抽 1 张牌`, 'effect'); } }
     this.L(`${this.name(a)}打出效果【${c.name}】（${c.cost} 能量）${arg ? ' → ' + this.label(arg) : ''}`, 'effect');
     if (arg && this.isAI(a) && this.ui.aim) await this.ui.aim(a, arg);
     await this.pause(450);
-    if (await this.offerEv(1 - a, 'counter', `对手打出效果【${c.name}】。使用【逻辑炸弹】让它无效？`, c.cost >= 2 || c.eff === 'hijack')) { P.grave.push(c); this.L(`【${c.name}】被逻辑炸弹抵消`); this.ui.toast?.(`【${c.name}】被对方的【逻辑炸弹】抵消了`); await this.pause(700); return; }
+    if (await this.offerEv(1 - a, 'counter', `对手打出效果【${c.name}】。使用【逻辑炸弹】让它无效？`, c.cost >= 2 || c.eff === 'hijack')) { P.grave.push(c); this.L(`【${c.name}】被逻辑炸弹抵消`); if (VARS.bombDraw) await this.draw(1 - a, 1); this.ui.toast?.(`【${c.name}】被对方的【逻辑炸弹】抵消了`); await this.pause(700); return; }
     P.grave.push(c);
     switch (c.eff) {
       case 'suppress':
@@ -434,7 +530,10 @@ export class Game {
       case 'upgrade': if (P.board.includes(arg)) { arg.bonus += 2; this.L(`【${arg.card.name}】永久战力 +2`); } break;
       case 'charge': if (P.board.includes(arg)) { arg.attacksLeft += 1; this.L(`【${arg.card.name}】本回合多攻击一次`); } break;
       case 'draw2': await this.draw(a, 2); break;
-      case 'heal': P.life = Math.min(P.maxLife, P.life + 2); this.L(`${this.name(a)}恢复生命 → ${P.life}`); break;
+      case 'saveFx': P.saveOnce = true; this.L(`不死协议待命：${this.name(a)}下一次将死亡时，改为保留 1 点生命`, 'effect'); if (VARS.saveDraw) await this.draw(a, 1); break;
+      case 'fogFx': P.fogT = this.turns + 1; P.fogLost = 0; this.L(`雾化屏障：直到${this.name(a)}的下回合，最多失去 ${VARS.fogN ?? 1} 点生命`, 'effect'); if (VARS.fogDraw) await this.draw(a, 1); break;
+      case 'skynet': { const m = VARS.sky; if (m === 'heal' || m === 'both') O.healCap = Math.min(O.healCap ?? 99, VARS.skyH ?? 1); if (m === 'draw') O.watchBy = a; if (m === 'fx' || m === 'fxh') O.fxWatchBy = a; if (m === 'fxh') O.watchBy = a; if (m === 'dmg' || m === 'both') P.dmgCap = Math.min(P.dmgCap ?? 99, VARS.skyD ?? (m === 'both' ? 2 : 1)); this.L(`天网上线：${({ heal: '对手回血被封锁', dmg: '你获得效果伤害防火墙', both: '对手回血被封锁，你获得效果伤害防火墙', draw: '对手每次回血你都会抽牌', fx: '对手每打出一张效果牌你都会抽牌', fxh: '对手每打出效果牌或回血你都会抽牌' })[m]}`, 'effect'); if (!VARS.skyNoDraw) await this.draw(a, 1); break; }
+      case 'heal': this.heal(a, 2, c.name); break;
       case 'expose': { const t = O.board.filter(o => !o.up); for (const o of t) o.up = o.known = true; this.L('对手所有暗置怪物被翻开'); this.ui.highlight?.(t); await this.pause(1000); this.ui.highlight?.([]); break; }
       case 'hijack':
         if (O.board.includes(arg) && P.board.length < MAX_BOARD) { O.board.splice(O.board.indexOf(arg), 1); arg.owner = a; arg.attacksLeft = 0; P.board.push(arg); this.L(`劫持了【${arg.card.name}】`); } break;
@@ -503,6 +602,30 @@ export class Game {
       case 'strike':
         if (O.board.includes(arg)) { arg.bonus -= 3; arg.up = arg.known = true; const pw = this.staticPw(arg); this.L(`精准打击：【${arg.card.name}】战力 −3 → ${pw}`); this.ui.highlight?.([arg]); await this.pause(800); this.ui.highlight?.([]); if (pw <= 0) await this.kill(arg, '精准打击'); } break;
       case 'buyout': if (O.board.includes(arg)) { arg.up = arg.known = true; this.ui.highlight?.([arg]); await this.pause(800); this.ui.highlight?.([]); await this.kill(arg, '恶意收购'); } break;
+      case 'firstAid': if (P.life < P.maxLife) this.heal(a, VARS.faN ?? 2, c.name); else { await this.draw(a, 1); this.L(`急救针：生命是满的，${this.name(a)}改为抽 1 张牌`); } break;
+      case 'bloodSpike': if (O.board.includes(arg)) { arg.bonus -= 2; this.L(`血刺：${this.label(arg)}战力永久 −2`); if (this.staticPw(arg) <= 0) { arg.up = arg.known = true; await this.kill(arg, '血刺'); } } this.heal(a, 1, c.name); break;
+      case 'serum': this.maxUp(a, 1, c.name); this.heal(a, 2, c.name); break;
+      case 'offering': if (P.board.includes(arg)) { await this.sacrifice(arg, '献祭仪式'); this.heal(a, 3, c.name); } break;
+      case 'transfuse': await this.draw(a, 2); this.heal(a, 1, c.name); break;
+      case 'bloodPrice': if (O.board.includes(arg) && P.life > 2) { P.life -= 2; this.L(`${this.name(a)}支付 2 点生命 → ${P.life}`, 'dmg'); this.ui.fx?.('damage', P.life); arg.up = arg.known = true; this.ui.highlight?.([arg]); await this.pause(800); this.ui.highlight?.([]); await this.kill(arg, '生命献祭'); } break;
+      case 'massRegen': if (VARS.regenMax) this.maxUp(a, 1, c.name); this.heal(a, 3, c.name); for (const o of P.board) o.bonus += 1; this.L(`群体再生：${this.name(a)}的所有怪物战力永久 +1`); break;
+      case 'ascend': if (P.board.includes(arg)) { const x = Math.min(6, P.healed || 0); arg.bonus += x; this.L(`基因飞升：本局累计回血 ${P.healed || 0}，【${arg.card.name}】战力永久 +${x} → ${this.staticPw(arg)}`); this.ui.highlight?.([arg]); await this.pause(700); this.ui.highlight?.([]); } break;
+      case 'siphon': if (O.board.includes(arg)) { arg.up = arg.known = true; const pw = this.staticPw(arg); this.ui.highlight?.([arg]); this.ui.toast?.(`生命虹吸：【${arg.card.name}】战力 ${pw}${pw <= 6 ? '，消灭！' : '，太高了，没能消灭'}`); await this.pause(900); this.ui.highlight?.([]); if (pw <= 6) await this.kill(arg, '生命虹吸'); } this.heal(a, 2, c.name); break;
+      case 'purify': {
+        const all = VARS.purOne ? [...O.board] : [...O.board, ...P.board]; for (const o of all) o.up = o.known = true;
+        this.ui.highlight?.(all); await this.pause(900); this.ui.highlight?.([]);
+        const t = all.filter(o => this.staticPw(o) <= (VARS.purPw ?? 3)); this.L(`净化之光：翻开场上所有怪物，消灭 ${t.length} 只`);
+        for (const o of t) await this.kill(o, '净化之光');
+        break;
+      }
+      case 'smite': { const n = P.maxLife > (VARS.smiteMax ?? 9) ? (VARS.smiteDmg ?? 5) : (VARS.smiteBase ?? 2); this.L(`天罚：${this.name(a)}的生命上限 ${P.maxLife}，对手失去 ${n} 点生命`, 'effect'); await this.damage(1 - a, n, '天罚'); break; }
+      case 'apocalypse': {
+        const all = [...O.board, ...P.board]; for (const o of all) o.up = o.known = true;
+        this.ui.highlight?.(all); await this.pause(900); this.ui.highlight?.([]);
+        const t = all.filter(o => this.staticPw(o) >= 9); this.L(`天启：翻开场上所有怪物，消灭 ${t.length} 只战力 ≥9 的`);
+        for (const o of t) await this.kill(o, '天启');
+        break;
+      }
     }
   }
   label(cr) {
@@ -518,6 +641,7 @@ export class Game {
   }
   async doAttack(a, A) {
     const d = 1 - a;
+    if (!this.canAttack(A)) return;
     A.attacksLeft--;
     try {
       this.L(`${this.name(a)}用${this.label(A)}发动攻击`, 'attack');
@@ -535,20 +659,23 @@ export class Game {
       let amod = 0, bmod = 0;
       if (B) {
         for (const [side, meA] of [[a, true], [d, false]]) {
-          for (const ev of ['pump', 'jam']) {
+          for (const ev of ['pump', 'jam', 'bpump']) {
             if (!this.findEv(side, ev)) continue;
             let aiWants = false;
             if (this.isAI(side)) {
+              const up = ev === 'pump' ? 3 : ev === 'bpump' ? 2 : 0;
               const nm = k => meA
-                ? avg(this.belief(a, B).map(Bc => this.pairEv(a, A, B, A.card, Bc, bUp, amod + (ev === 'pump' ? 3 : 0) * k, bmod + (ev === 'jam' ? -3 : 0) * k)))
-                : avg(this.belief(d, A).map(Ac => this.pairEv(d, A, B, Ac, B.card, bUp, amod + (ev === 'jam' ? -3 : 0) * k, bmod + (ev === 'pump' ? 3 : 0) * k)));
-              aiWants = nm(1) - nm(0) > 0.8;
+                ? avg(this.belief(a, B).map(Bc => this.pairEv(a, A, B, A.card, Bc, bUp, amod + up * k, bmod + (ev === 'jam' ? -3 : 0) * k)))
+                : avg(this.belief(d, A).map(Ac => this.pairEv(d, A, B, Ac, B.card, bUp, amod + (ev === 'jam' ? -3 : 0) * k, bmod + up * k)));
+              aiWants = nm(1) - nm(0) > (ev === 'bpump' ? 0.5 : 0.8);
             }
             const mine = meA ? A : B, theirs = meA ? B : A;
-            const q = ev === 'pump' ? `你的【${mine.card.name}】本场战力 +3？` : `对方的${this.label(theirs)}本场战力 −3？`;
+            const q = ev === 'pump' ? `你的【${mine.card.name}】本场战力 +3？` : ev === 'bpump' ? `你的【${mine.card.name}】本场战力 +2，并恢复 1 点生命？` : `对方的${this.label(theirs)}本场战力 −3？`;
             if (await this.offerEv(side, ev, q, aiWants)) {
-              if (meA) { amod += ev === 'pump' ? 3 : 0; bmod += ev === 'jam' ? -3 : 0; }
-              else { bmod += ev === 'pump' ? 3 : 0; amod += ev === 'jam' ? -3 : 0; }
+              const up = ev === 'pump' ? 3 : ev === 'bpump' ? 2 : 0;
+              if (meA) { amod += up; bmod += ev === 'jam' ? -3 : 0; }
+              else { bmod += up; amod += ev === 'jam' ? -3 : 0; }
+              if (ev === 'bpump') this.heal(side, 1, '战地输血');
             }
           }
         }
@@ -568,11 +695,17 @@ export class Game {
       if (!B) await this.damage(d, 1);
       else {
         const { ad, bd, pa, pb } = this.resolve(A, A.card, B, B.card, bUp, amod, bmod);
-        this.L(`交战：${A.card.name} ${pa} vs ${B.card.name} ${pb}`); this.ui.fx?.('clash');
+        this.L(`交战：${A.card.name} ${pa}${this.pwNote(A, A.card, B, B.card, bUp, amod, true)} vs ${B.card.name} ${pb}${this.pwNote(A, A.card, B, B.card, bUp, bmod, false)}`); this.ui.fx?.('clash');
         await this.pause(350);
         const pierceOn = !this.cfg.noPierce;
         const bk = bd ? await this.kill(B, '战斗', pierceOn && A.kw.has('病毒')) : false;
         const ak = ad ? await this.kill(A, '战斗', pierceOn && !(VARS_E.pierceAtk) && B.kw.has('病毒')) : false;
+        if (bk && A.card.cont === 'leech') this.heal(a, 1, A.card.name);
+        if (ak && B.card.cont === 'leech') this.heal(d, 1, B.card.name);
+        if (bk && B.card.mutual && this.p[a].board.includes(A)) { this.L(`【${B.card.name}】同归于尽：带走了${this.label(A)}`, 'effect'); await this.kill(A, B.card.name); }
+        if (ak && A.card.mutual && !VARS.mutualBlk && this.p[d].board.includes(B)) { this.L(`【${A.card.name}】同归于尽：带走了${this.label(B)}`, 'effect'); await this.kill(B, A.card.name); }
+        if (!bk && this.p[d].board.includes(B) && B.card.guardHeal) this.heal(d, B.card.guardHeal, B.card.name);
+        if (B.card.thorn && this.p[a].board.includes(A)) { A.bonus -= B.card.thorn; this.L(`【${B.card.name}】反噬：${this.label(A)}战力永久 −${B.card.thorn} → ${this.staticPw(A)}`, 'effect'); if (this.staticPw(A) <= 0) await this.kill(A, B.card.name); }
         if (ak && !bd && this.p[d].board.includes(B))
           if (await this.offerEv(a, 'revenge', `你的【${A.card.name}】倒下了，对方【${B.card.name}】还活着。使用【同归于尽】把它也消灭？`, this.val(B.card) >= 1.8)) await this.kill(B, '同归于尽');
         if (!bk && this.p[d].board.includes(B) && this.p[a].board.includes(A))
@@ -610,6 +743,12 @@ export class Game {
     if (r === 'heal1' && P.life < P.maxLife) { up = true; sc += 0.7; }
     if (r === 'execBuff' && P.board.length >= 2) { up = true; sc += 0.4 * P.board.length; }
     if (c.req === 'payLife') sc -= P.life <= 4 ? 3 : 0.8;
+    if (r === 'heal2' && P.life < P.maxLife) { up = true; sc += this.healVal(a, Math.min(2, P.maxLife - P.life)); }
+    if (r === 'heal1Draw' || r === 'heal2Draw') { up = true; sc += 0.7 + this.healVal(a, Math.min(r === 'heal1Draw' ? 1 : 2, P.maxLife - P.life)); }
+    if (r === 'gene' || r === 'colossus') { up = true; sc += 0.6 + this.healVal(a, r === 'colossus' ? 2 : 1); }
+    if (r === 'judge' && O.board.length) { up = true; sc += 1.6 * Math.min(O.board.length, 1 + Math.max(0, P.maxLife - (VARS.judgeBase ?? 7))); }
+    if (c.cont === 'regen') { up = true; sc += 0.5; }
+    if (c.cont === 'vital' && P.life >= 7) { up = true; sc += 0.3; }
     return [sc, up];
   }
   async playUnit(a, c, up) {
@@ -622,7 +761,7 @@ export class Game {
       const v = await this.chooseFrom(a, t, `召唤【${c.name}】：选择要吃掉的一只 ★★ 怪物`, x => x.reduce((m, o) => this.val(o.card) < this.val(m.card) ? o : m));
       await this.sacrifice(v);
     }
-    if (c.req === 'payLife') { const pl = this.cfg.payLife ?? 2; P.life -= pl; this.L(`${this.name(a)}支付 ${pl} 点生命 → ${P.life}`, 'dmg'); }
+    if (c.req === 'payLife') { const pl = c.id[0] === 'b' ? (VARS.bioPay ?? 2) : (this.cfg.payLife ?? 2); P.life -= pl; this.L(`${this.name(a)}支付 ${pl} 点生命 → ${P.life}`, 'dmg'); }
     const cr = new Cr(c, a, false); cr.born = this.turns; P.board.push(cr);
     this.ui.sfx?.('summon', c, { hidden: !up, mine: !this.isAI(a) });
     if (c.tier === 3 && (up || !this.isAI(a)) && this.ui.cinematic) await this.ui.cinematic(c);
@@ -649,14 +788,37 @@ export class Game {
       else if (t.length) v = await this.chooseFrom(a, t, '暗网中继：可以把你一只明置怪物翻回暗置（可跳过）', null, true);
       if (v) { v.up = false; this.L(`暗网中继：${this.name(a)}把【${v.card.name}】翻回暗置`); }
     }
+    for (const o of P.board) if (o.up && o.card.cont === 'regen') this.heal(a, 1, o.card.name);
     for (const o of P.board) if (o.card.grow) {
       o.age = (o.age || 0) + 1;
       if (o.age % o.card.grow === 0) { o.bonus += 1; if (o.up || o.owner === 0) this.L(`【${o.card.name}】成长：战力 +1 → ${this.staticPw(o)}`, 'effect'); }
     }
-    for (const o of this.p[1 - a].board) o.blocksLeft = 1;
+    for (const o of this.p[1 - a].board) o.blocksLeft = o.card.blk ?? 1;
     this.ui.turnStart?.(a);
+    // 加时：第 50 回合起，每回合开始当前玩家失去 1 点生命（防止回血拖成僵局）
+    const sd = this.cfg.suddenDeath ?? VARS.sd ?? 60;
+    if (sd && this.turns >= sd) {
+      if (this.turns === sd) { this.L('⚠ 进入加时：从现在起，每回合开始时当前玩家失去生命（每 10 回合加 1 点），并且无法恢复生命', 'dmg'); this.ui.toast?.('进入加时：每回合开始时失去 1 点生命'); }
+      const n = 1 + Math.floor((this.turns - sd) / 10);
+      P.life -= n; this.ui.fx?.('damage', P.life); this.L(`加时：${this.name(a)}失去 ${n} 点生命 → ${P.life}`, 'dmg'); await this.pause(300); this.checkOver();
+    }
     if (this.turns > 1 || this.cfg.firstDraw) await this.draw(a);
     await this.pause(300);
+  }
+  // AI 换牌：保曲线——留低费随从，高费最多留 1 张，事件最多留 1 张
+  aiMulligan(i) {
+    const H = this.p[i].hand, out = [];
+    const early = H.some(c => c.typ === 'unit' && c.cost <= 3);
+    const byVal = H.slice().sort((x, y) => x.cost - y.cost);
+    let big = 0, ev = 0, three = 0;
+    if (this.cfg.mullAgg !== false) { for (const c of byVal) { if (c.typ === 'event') { if (c.cost > 2 || ev++ >= 1) out.push(c); } else if (c.cost >= 4 || (c.cost === 3 && three++ >= 1)) out.push(c); } return out; }
+    for (const c of byVal) {
+      if (c.typ === 'event') { if (ev++ >= 1) out.push(c); continue; }
+      if (c.cost <= 2) continue;
+      if (c.cost === 3) { if (three++ >= 2) out.push(c); continue; }
+      if (!early || big++ >= 1) out.push(c);
+    }
+    return out;
   }
   aiNextAction(a) {
     const P = this.p[a];
@@ -668,7 +830,7 @@ export class Game {
     }
     if (best) return best[1];
     let atk = null;
-    for (const A of P.board) if (A.attacksLeft > 0) { const ev = this.attackEv(a, A); if (!atk || ev > atk[0]) atk = [ev, A]; }
+    for (const A of P.board) if (this.canAttack(A)) { const ev = this.attackEv(a, A); if (!atk || ev > atk[0]) atk = [ev, A]; }
     if (atk && (atk[0] > this.cfg.thr || this.blockers(1 - a).length === 0)) return { type: 'atk', cr: atk[1] };
     return { type: 'end' };
   }
@@ -700,6 +862,20 @@ export class Game {
       const out = P0.hand[hi]; P0.hand[hi] = P0.deck[di]; P0.deck[di] = out;
       const j = Math.floor(this.rnd() * P0.deck.length); [P0.deck[di], P0.deck[j]] = [P0.deck[j], P0.deck[di]];
     }
+    // 开局换牌：每人一次，选任意张放回，补抽同样张数后把换下的洗回牌库
+    this.mulls = [0, 0];
+    if (this.cfg.mull !== false) for (const i of [first, 1 - first]) {
+      const P = this.p[i];
+      const out = this.isAI(i) ? this.aiMulligan(i) : ((await this.ui.mulligan?.(i, P.hand.slice(), first === i)) || []);
+      if (!out.length) continue;
+      P.hand = P.hand.filter(c => !out.includes(c));
+      P.hand.push(...P.deck.splice(-out.length));
+      P.deck.push(...out); shuffle(P.deck, this.rnd);
+      this.mulls[i] = out.length;
+      this.L(`${this.name(i)}换了 ${out.length} 张牌`);
+    }
+    await this.ui.sync();
+    this.ui.fx?.('start');
     let a = first;
     try {
       while (this.turns < this.cfg.maxTurns) { this.turns++; await this.takeTurn(a); a = 1 - a; }

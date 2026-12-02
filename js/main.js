@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import TABLE from './table-data.js';
+// 卡图 / 动画换图后加一，强制浏览器重新下载
+const ART_VER = 7;
 import { CLASSES, TIER, KW, REQ_TEXT, cardText } from './cards.js';
 import { Game } from './engine.js';
 import * as SFX from './sfx.js';
@@ -29,7 +31,7 @@ function drawBack(clsKey, tier) {
   const key = clsKey + tier; if (backCache.has(key)) return backCache.get(key);
   const cls = CLASSES[clsKey];
   const cv = document.createElement('canvas'); cv.width = CW; cv.height = CH; const g = cv.getContext('2d');
-  const grd = g.createLinearGradient(0, 0, CW, CH); grd.addColorStop(0, '#0a0c18'); grd.addColorStop(1, { gang: '#1d0818', net: '#071624', corp: '#1a160a' }[clsKey]);
+  const grd = g.createLinearGradient(0, 0, CW, CH); grd.addColorStop(0, '#0a0c18'); grd.addColorStop(1, { gang: '#1d0818', net: '#071624', corp: '#1a160a', bio: '#08201a' }[clsKey]);
   rr(g, 6, 6, CW - 12, CH - 12, 30); g.fillStyle = grd; g.fill();
   g.save(); g.clip(); g.globalAlpha = .13; g.strokeStyle = cls.color; g.lineWidth = 2;
   for (let i = -CH; i < CW + CH; i += 26) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i - CH * .6, CH); g.stroke(); }
@@ -60,7 +62,7 @@ function drawPlaceholder(card, clsKey) {
   rr(g, 6, 6, CW - 12, CH - 12, 30); glowStroke(g, cls.color, 6, 16);
   // 插画区
   rr(g, 36, 100, CW - 72, 330, 16);
-  const ag = g.createLinearGradient(0, 100, 0, 430); ag.addColorStop(0, { gang: '#2a0f25', net: '#0d2033', corp: '#2a2410' }[clsKey]); ag.addColorStop(1, '#090b14'); g.fillStyle = ag; g.fill();
+  const ag = g.createLinearGradient(0, 100, 0, 430); ag.addColorStop(0, { gang: '#2a0f25', net: '#0d2033', corp: '#2a2410', bio: '#0c2a20' }[clsKey]); ag.addColorStop(1, '#090b14'); g.fillStyle = ag; g.fill();
   g.save(); g.clip(); g.globalAlpha = .18; g.strokeStyle = typeColor; g.lineWidth = 2;
   for (let i = 0; i < CW + 400; i += 22) { g.beginPath(); g.moveTo(i, 100); g.lineTo(i - 330, 430); g.stroke(); }
   g.restore();
@@ -106,14 +108,14 @@ const texLoader = new THREE.TextureLoader();
 function prepTex(t) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }
 function faceOf(card, clsKey) {
   if (!faceURL.has(card.id)) {
-    if (card.img) { faceURL.set(card.id, `cards/${card.id}.jpg`); faceTex.set(card.id, prepTex(texLoader.load(`cards/${card.id}.jpg`))); }
+    if (card.img) { const u = `cards/${card.id}.jpg?v=${ART_VER}`; faceURL.set(card.id, u); faceTex.set(card.id, prepTex(texLoader.load(u))); }
     else { const cv = drawPlaceholder(card, clsKey); faceURL.set(card.id, cv.toDataURL('image/jpeg', .9)); faceTex.set(card.id, prepTex(new THREE.CanvasTexture(cv))); }
   }
   return { url: faceURL.get(card.id), tex: faceTex.get(card.id) };
 }
 function backOf(clsKey, tier) {
   const k = clsKey + tier;
-  if (!backTex.has(k)) backTex.set(k, prepTex(BACK_IMG[clsKey] ? texLoader.load(`cards/back_${clsKey}${tier}.jpg`) : new THREE.CanvasTexture(drawBack(clsKey, tier))));
+  if (!backTex.has(k)) backTex.set(k, prepTex(BACK_IMG[clsKey] ? texLoader.load(`cards/back_${clsKey}${tier}.jpg?v=2`) : new THREE.CanvasTexture(drawBack(clsKey, tier))));
   return backTex.get(k);
 }
 const badgeCache = new Map();
@@ -244,7 +246,7 @@ function sync() {
       const y = s.y + 0.0015 + (drag && drag.cr === cr ? 0.012 : 0) + (off ? 0.008 : 0);
       const lift = hoverObj && hoverObj.cr === cr ? 0.004 : 0;
       const isCand = candSet.has(cr), isHi = highlightSet.has(cr.uid) || (handDrag && handDrag.over === cr);
-      const ready = !handDrag && pending && pending.type === 'idle' && cr.owner === 0 && cr.attacksLeft > 0;
+      const ready = !handDrag && pending && pending.type === 'idle' && cr.owner === 0 && game.canAttack(cr);
       if (isCand || isHi || ready) addPlane(GLOW, s.x, y, s.z, CARD_W * 1.45, CARD_H * 1.35, { color: isHi ? 0xff7a3c : ready ? 0x7dff9a : 0x5aebff, additive: true, opacity: ready ? .6 : .95 });
       const vis = visibleToHuman(cr);
       const tex = vis ? faceOf(cr.card, P.cls).tex : backOf(P.cls, cr.card.tier);
@@ -345,9 +347,9 @@ function showPreview(o) {
     const cr = o.cr, P = game.p[cr.owner];
     if (visibleToHuman(cr)) {
       url = faceOf(cr.card, P.cls).url;
-      html = `<b>${cr.card.name}</b>　${TIER[cr.card.tier].stars}\n当前战力 ${game.staticPw(cr)}（原始 ${cr.card.power}）${cr.owner === 0 ? (cr.attacksLeft > 0 ? `\n· 本回合还能攻击 ${cr.attacksLeft} 次` : '\n· 本回合不能再攻击') : ''}${cr.blocksLeft > 0 ? '' : '\n· 本回合已经拦截过'}${cr.up ? '' : '\n· 暗置中' + (cr.owner === 0 ? '（对手看不到）' : '（你已知道身份）')}${cr.armorUsed ? '\n· 装甲已用掉' : ''}\n${cardText(cr.card) || '无技能。'}`;
+      html = `<b>${cr.card.name}</b>　${TIER[cr.card.tier].stars}\n当前战力 ${game.staticPw(cr)}（原始 ${cr.card.power}）${cr.owner === 0 ? (game.staticPw(cr) <= 0 ? '\n· 战力 ≤0，不能攻击' : cr.attacksLeft > 0 ? `\n· 本回合还能攻击 ${cr.attacksLeft} 次` : '\n· 本回合不能再攻击') : ''}${cr.blocksLeft > 0 ? '' : '\n· 本回合已经拦截过'}${cr.up ? '' : '\n· 暗置中' + (cr.owner === 0 ? '（对手看不到）' : '（你已知道身份）')}${cr.armorUsed ? '\n· 装甲已用掉' : ''}\n${cardText(cr.card) || '无技能。'}`;
     } else {
-      url = BACK_IMG[P.cls] ? `cards/back_${P.cls}${cr.card.tier}.jpg` : drawBack(P.cls, cr.card.tier).toDataURL(); const t = TIER[cr.card.tier];
+      url = BACK_IMG[P.cls] ? `cards/back_${P.cls}${cr.card.tier}.jpg?v=2` : drawBack(P.cls, cr.card.tier).toDataURL(); const t = TIER[cr.card.tier];
       html = `<b>对手的暗置怪物</b>\n等级 ${t.stars}（${t.name}），战力在 ${{ 1: '1–3', 2: '4–7', 3: '8–10' }[cr.card.tier]} 之间。`;
     }
   } else if (o.card) {
@@ -501,7 +503,7 @@ canvas.addEventListener('pointerdown', ev => {
   if (ev.button === 2) { orbit = { x: ev.clientX, y: ev.clientY, yaw: view.yaw, polar: view.polar }; canvas.setPointerCapture(ev.pointerId); return; }
   if (ev.button !== 0) return;
   const u = pick(ev);
-  if (u && u.cr && pending && pending.type === 'idle' && u.cr.owner === 0 && u.cr.attacksLeft <= 0) { flash(game.turns && game.p[0].board.includes(u.cr) ? `【${u.cr.card.name}】本回合不能攻击（刚上场，或已经攻击过）。` : ''); return; }
+  if (u && u.cr && pending && pending.type === 'idle' && u.cr.owner === 0 && !game.canAttack(u.cr)) { flash(game.turns && game.p[0].board.includes(u.cr) ? (game.staticPw(u.cr) <= 0 ? `【${u.cr.card.name}】战力 ≤0，不能攻击。` : `【${u.cr.card.name}】本回合不能攻击（刚上场，或已经攻击过）。`) : ''); return; }
   if (u && u.cr && pending && pending.type === 'idle' && u.cr.owner === 0) {
     drag = { cr: u.cr, sx: ev.clientX, sy: ev.clientY, pos: null, moved: false };
     canvas.setPointerCapture(ev.pointerId); hidePreview();
@@ -612,14 +614,14 @@ async function onHandClick(c, ev) {
   function finish(act) { if (pending && pending.type === 'idle') { const res = pending.resolve; clearPending(); res(act); } }
 }
 
-const CINE = { n12: 1, n11: 1, g11: 1, g12: 1, c11: 1, c12: 1, g30: 1, g28: 1, g26: 1, n14: 1, n28: 1, c16: 1, c28: 1 };
+const CINE = { n12: 1, n11: 1, g11: 1, g12: 1, c11: 1, c12: 1, g30: 1, g28: 1, g26: 1, n14: 1, n28: 1, c16: 1, c28: 1, b20: 1, b12: 1, b11: 1 };
 let cineOn = true; try { cineOn = localStorage.getItem('cine-off') !== '1'; } catch (e) { }
 function playCine(card) {
   if (!cineOn || !CINE[card.id]) return Promise.resolve();
   return new Promise(res => {
     const box = $('#cine'), v = $('#cine-v'); let done = false;
     const end = () => { if (done) return; done = true; box.classList.remove('show'); v.pause(); res(); };
-    v.src = `anim/${card.id}.mp4`; v.currentTime = 0; box.classList.add('show');
+    v.src = `anim/${card.id}.mp4?v=${ART_VER}`; v.currentTime = 0; box.classList.add('show');
     v.onended = end; box.onclick = end; v.onerror = end; setTimeout(end, 4500);
     const p = v.play(); if (p && p.catch) p.catch(end);
   });
@@ -627,7 +629,7 @@ function playCine(card) {
 const cinePre = new Set();
 function preloadCine(...cls) {
   for (const id of Object.keys(CINE)) if (cls.some(k => id[0] === k[0]) && !cinePre.has(id)) {
-    cinePre.add(id); const l = document.createElement('link'); l.rel = 'preload'; l.as = 'video'; l.href = `anim/${id}.mp4`; document.head.appendChild(l);
+    cinePre.add(id); const l = document.createElement('link'); l.rel = 'preload'; l.as = 'video'; l.href = `anim/${id}.mp4?v=${ART_VER}`; document.head.appendChild(l);
   }
 }
 const cineBtn = document.getElementById('btn-cine');
@@ -650,10 +652,28 @@ function ask(title, text, buttons, card = null, cls = null) {
   return new Promise(resolve => {
     $('#ask-title').textContent = title; $('#ask-text').textContent = text;
     const img = $('#ask-img');
-    if (card) { img.style.display = 'block'; img.style.backgroundImage = `url("${faceOf(card, cls || ({ g: 'gang', n: 'net', c: 'corp' }[card.id[0]])).url}")`; } else img.style.display = 'none';
+    if (card) { img.style.display = 'block'; img.style.backgroundImage = `url("${faceOf(card, cls || ({ g: 'gang', n: 'net', c: 'corp', b: 'bio' }[card.id[0]])).url}")`; } else img.style.display = 'none';
     const b = $('#ask-btns'); b.innerHTML = '';
     for (const x of buttons) { const e = document.createElement('button'); e.className = 'btn' + (x.primary ? ' primary' : ''); e.textContent = x.label; e.onclick = () => { $('#ask').classList.remove('show'); resolve(x.value); }; b.appendChild(e); }
     $('#ask').classList.add('show');
+  });
+}
+
+function mulligan(hand, first) {
+  return new Promise(resolve => {
+    const out = new Set(), box = $('#mull-cards'), ok = $('#mull-ok');
+    $('#mull-text').textContent = `${first ? '你先手' : '你后手（第一回合 2 能量）'}。点选不想要的牌，它们会洗回牌库，再补抽同样张数。只能换一次。`;
+    const upd = () => { ok.textContent = out.size ? `换掉 ${out.size} 张` : '保留全部'; };
+    box.innerHTML = '';
+    for (const c of hand) {
+      const d = document.createElement('div'); d.className = 'mc'; d.style.backgroundImage = `url("${faceOf(c, humanCls).url}")`; d.title = c.name;
+      const cb = document.createElement('span'); cb.className = 'cost'; cb.textContent = c.cost; d.appendChild(cb);
+      d.onclick = () => { if (out.has(c)) out.delete(c); else out.add(c); d.classList.toggle('out', out.has(c)); SFX.fx?.('click'); upd(); };
+      box.appendChild(d);
+    }
+    upd();
+    ok.onclick = () => { $('#mull').classList.remove('show'); resolve([...out]); };
+    $('#mull').classList.add('show');
   });
 }
 
@@ -684,6 +704,7 @@ const UI = {
     });
   },
   ask(title, text, buttons, card) { return ask(title, text, buttons, card, null); },
+  mulligan(i, hand, first) { return mulligan(hand, first); },
   lunge(A, B) { return lunge(A, B); },
   sfx(kind, card, opts) { SFX.play(kind, card, opts); },
   fx(name, tier) { SFX.fx(name, tier); },
@@ -706,7 +727,7 @@ function makeUI(token) {
 let lastPick = null;
 async function newGame(cls, opp = 'random') {
   lastPick = [cls, opp];
-  humanCls = cls; aiCls = opp === 'random' ? ['gang', 'net', 'corp'][Math.floor(Math.random() * 3)] : opp;
+  humanCls = cls; aiCls = opp === 'random' ? ['gang', 'net', 'corp', 'bio'][Math.floor(Math.random() * 4)] : opp;
   $('#loglines').innerHTML = ''; pending = null; highlightSet = new Set(); setHint(null);
   const token = {}; currentToken = token;
   preloadCine(humanCls, aiCls);
@@ -747,10 +768,10 @@ function trackStats(g) {
   g.playEffect = (a, ...r) => { st[a].played++; return pe(a, ...r); };
   return st;
 }
-const RES_COL = { gang: '#ff3cbe', net: '#5aebff', corp: '#f2c440' };
+const RES_COL = { gang: '#ff3cbe', net: '#5aebff', corp: '#f2c440', bio: '#4cf0a0' };
 const RES_LINE = {
-  win: { gang: '这条街，归我们了。', net: '入侵完成，痕迹已抹除。', corp: '威胁已清除，合同已履行。' },
-  lose: { gang: '帮派被打散了。', net: '连接中断，信号丢失。', corp: '防线失守，资产受损。' },
+  win: { gang: '这条街，归我们了。', net: '入侵完成，痕迹已抹除。', corp: '威胁已清除，合同已履行。', bio: '血肉不灭，教团永生。' },
+  lose: { gang: '帮派被打散了。', net: '连接中断，信号丢失。', corp: '防线失守，资产受损。', bio: '再生中断，生命体征消失。' },
 };
 function showResult(w, g, st) {
   const r = w === 0 ? 'win' : w === 1 ? 'lose' : 'draw', me = g.p[0], op = g.p[1];
@@ -774,7 +795,7 @@ function showResult(w, g, st) {
   }
   $('#res-mvp').innerHTML = mvp;
   void end.offsetWidth; end.classList.add('show');
-  SFX.jingle?.(r === "win");
+  SFX.jingle?.(r === "win", r === "win" && me.life >= (me.maxLife || 6));
   setTimeout(() => {
     for (const el of document.querySelectorAll('#res-stats .v')) {
       const target = +el.dataset.v, small = el.querySelector('small').outerHTML, t0 = performance.now();
@@ -785,7 +806,8 @@ function showResult(w, g, st) {
 }
 
 if (innerHeight < 560) $('#log').classList.add('hidden');
-function syncMuteBtn() { $('#btn-sfx').textContent = SFX.isMuted() ? '音效：关' : '音效：开'; }
+function syncMuteBtn() { $('#btn-sfx').textContent = SFX.isMuted() ? '音效：关' : '音效：开'; $('#btn-voice').textContent = SFX.voiceOn() ? '语音：开' : '语音：关'; }
+$('#btn-voice').onclick = () => { SFX.initAudio(); SFX.setVoice(!SFX.voiceOn()); syncMuteBtn(); };
 syncMuteBtn();
 $('#btn-sfx').onclick = () => { SFX.initAudio(); SFX.setMuted(!SFX.isMuted()); syncMuteBtn(); };
 let pickMe = 'gang', pickOpp = 'random';
