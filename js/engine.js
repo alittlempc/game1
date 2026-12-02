@@ -640,6 +640,7 @@ export class Game {
     return await this.ui.chooseBlock(A, b);
   }
   async doAttack(a, A) {
+    this.quiet = 0; this.atkThisTurn = true;
     const d = 1 - a;
     if (!this.canAttack(A)) return;
     A.attacksLeft--;
@@ -831,11 +832,14 @@ export class Game {
     if (best) return best[1];
     let atk = null;
     for (const A of P.board) if (this.canAttack(A)) { const ev = this.attackEv(a, A); if (!atk || ev > atk[0]) atk = [ev, A]; }
-    if (atk && (atk[0] > this.cfg.thr || this.blockers(1 - a).length === 0)) return { type: 'atk', cr: atk[1] };
+    // 僵持压力：双方连续不进攻越久，AI 越愿意换子；接近加时也更主动
+    const q = Math.max(0, (this.quiet || 0) - (VARS.stallFree ?? 1)), sd = this.cfg.suddenDeath ?? VARS.sd ?? 60;
+    const thr = this.cfg.thr - q * (VARS.stallK ?? 0.3) - Math.max(0, this.turns - (sd - 12)) * 0.08;
+    if (atk && (atk[0] > thr || this.blockers(1 - a).length === 0)) return { type: 'atk', cr: atk[1] };
     return { type: 'end' };
   }
   async takeTurn(a) {
-    await this.startTurn(a);
+    await this.startTurn(a); this.atkThisTurn = false;
     for (let guard = 0; guard < 40; guard++) {
       let act;
       if (this.isAI(a)) { await this.pause(450); act = this.aiNextAction(a); }
@@ -846,6 +850,7 @@ export class Game {
       else await this.playUnit(a, act.card, act.up);
       this.checkOver();
     }
+    if (!this.atkThisTurn && this.p[0].board.length && this.p[1].board.length) this.quiet = (this.quiet || 0) + 1;
     await this.pause(200);
   }
   async run(first) {
